@@ -400,15 +400,56 @@
     <ol style="font-size:.92rem;color:var(--muted);padding-left:20px;margin:10px 0">
       <li>Go to <a href="https://comicvine.gamespot.com/api/" target="_blank" rel="noopener">comicvine.gamespot.com/api</a> and create a free Comic Vine account (or sign in).</li>
       <li>Your personal API key is shown on that page — copy it.</li>
-      <li>Paste it below. It's stored only in this browser and sent only to Comic Vine.</li>
+      <li>Paste it below. It's stored only in this browser and sent only to Comic Vine — through your relay below, when one is set.</li>
     </ol>
     <label class="flabel" for="cvKeyInput">Your Comic Vine API key</label>
     <input class="field-input" id="cvKeyInput" placeholder="Paste your key" autocomplete="off" spellcheck="false" />
+    <label class="flabel" for="cvRelayInput" style="margin-top:14px">Comic Vine relay URL</label>
+    <input class="field-input" id="cvRelayInput" placeholder="https://your-relay.your-name.workers.dev" autocomplete="off" spellcheck="false" inputmode="url" />
+    <p style="font-size:.88rem;color:var(--muted);margin-top:6px">A relay lets the app reach Comic Vine, which blocks direct calls from web pages. Paste your free relay address here.</p>
     <div class="sheet-actions">
       <button class="btn" type="button" id="cvTestBtn">Test key</button>
-      <button class="btn red" type="button" id="cvSaveBtn">Save key</button>
+      <button class="btn red" type="button" id="cvSaveBtn">Save key &amp; relay</button>
     </div>
     <p class="status-msg" id="cvStatus"></p>
+    <details style="margin-top:14px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:13px">
+      <summary style="font-weight:700;cursor:pointer">Set up your own free relay — Cloudflare Worker (5 minutes)</summary>
+      <ol style="font-size:.9rem;color:var(--muted);padding-left:20px;margin:10px 0">
+        <li>Go to <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a> and create a free account.</li>
+        <li>In the dashboard, open <strong>Workers &amp; Pages</strong> → <strong>Create</strong> → <strong>Create Worker</strong>. Name it e.g. <em>issue-zero-relay</em> and deploy once.</li>
+        <li>Open the Worker → <strong>Edit code</strong>, delete what's there, paste the code below, then <strong>Deploy</strong>.</li>
+        <li>Copy your Worker address (looks like <em>https://issue-zero-relay.your-name.workers.dev</em>), paste it in the relay field above, and tap <strong>Save key &amp; relay</strong>, then <strong>Test key</strong>.</li>
+      </ol>
+      <p style="font-size:.88rem;color:var(--muted);margin-bottom:8px">Your key only travels between this device and your own relay. The relay forwards <em>/api/…</em> to Comic Vine and adds the permission headers browsers require. Cover images still load directly — only API calls use the relay.</p>
+      <label class="flabel" for="relayCodeBox">Worker code — copy all of it</label>
+      <textarea class="field-input" id="relayCodeBox" readonly rows="18" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "*"
+    };
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: cors });
+    }
+    if (!url.pathname.startsWith("/api/")) {
+      return new Response("Issue Zero relay is running. Use /api/...", {
+        headers: { ...cors, "Content-Type": "text/plain" }
+      });
+    }
+    const target = "https://comicvine.gamespot.com" + url.pathname + url.search;
+    const resp = await fetch(target, {
+      headers: { "User-Agent": "IssueZeroRelay/1.0" }
+    });
+    const headers = new Headers(resp.headers);
+    headers.set("Access-Control-Allow-Origin", "*");
+    return new Response(resp.body, { status: resp.status, headers });
+  }
+};</textarea>
+      <div class="sheet-actions"><button class="btn small" type="button" id="copyRelayCodeBtn">Copy Worker code</button></div>
+      <p class="status-msg" id="relayCopyStatus"></p>
+    </details>
     <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
     <h3 style="font-size:1rem;margin-bottom:6px">Install Issue Zero</h3>
     <p style="font-size:.92rem;color:var(--muted)">On Android/Chrome, use the <strong>Install app</strong> button in the header or the browser menu's “Install app / Add to Home screen.” On iPhone/iPad, tap Share, then “Add to Home Screen.” The 1Z icon comes from the app itself.</p>
@@ -434,6 +475,10 @@ function save(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }c
 var comics = load("iz_comics", []);
 var wishlist = load("iz_wishlist", []);
 var cvKey = ""; try{ cvKey = localStorage.getItem("iz_cvkey") || ""; }catch(e){}
+var relayUrl = ""; try{ relayUrl = (localStorage.getItem("iz_relay") || "").trim().replace(/\/+$/, ""); }catch(e){}
+function normalizeRelay(v){ return String(v || "").trim().replace(/\/+$/, ""); }
+function relayBase(){ return normalizeRelay(relayUrl); }
+function usingRelay(){ return !!relayBase(); }
 /* Metron was removed — clear any login left over from older versions. */
 try{ localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); }catch(e){}
 function hasAnyLookup(){ return !!cvKey; }
@@ -698,7 +743,24 @@ $("dupCancelBtn").addEventListener("click", function(){ pendingDup = false; $("d
 function cvUrl(path, params){
   var qs = ["api_key=" + encodeURIComponent(cvKey), "format=json"];
   Object.keys(params || {}).forEach(function(k){ qs.push(k + "=" + encodeURIComponent(params[k])); });
-  return "https://comicvine.gamespot.com/api" + path + "?" + qs.join("&");
+  var base = relayBase() || "https://comicvine.gamespot.com";
+  return base + "/api" + path + "?" + qs.join("&");
+}
+var CV_RELAY_GUIDANCE = "Comic Vine can't be reached directly from a web page — it blocks direct calls from browsers. Adding a relay address in Settings fixes it: the app asks your relay, and your relay asks Comic Vine.";
+var CV_RELAY_FAIL_MSG = "Couldn't reach your relay — check the relay address in Settings and your connection, then try again.";
+function isFetchLevelFailure(err){
+  if (!err) return false;
+  if (err.fetchFailed) return true;
+  if (err.name === "TypeError") return true;
+  var m = String(err.message || err || "");
+  return /failed to fetch|networkerror|network error|load failed/i.test(m);
+}
+function wrapFetchFailure(err){
+  var fe = new Error(usingRelay() ? CV_RELAY_FAIL_MSG : CV_RELAY_GUIDANCE);
+  fe.fetchFailed = true;
+  fe.isFetchFailure = true;
+  fe.originalMessage = err && err.message ? String(err.message) : "";
+  return fe;
 }
 function fetchWithTimeout(url, opts, ms){
   ms = ms || 10000;
@@ -727,6 +789,7 @@ function cvFetch(path, params){
     return j.results;
   }).catch(function(err){
     if (err && err.name === "AbortError"){ var te = new Error("Comic Vine took too long to answer — check your connection and try again."); te.timedOut = true; throw te; }
+    if (isFetchLevelFailure(err)) throw wrapFetchFailure(err);
     throw err;
   });
 }
@@ -892,6 +955,7 @@ $("lookupBtn").addEventListener("click", function(){
     })
     .catch(function(err){
       if (err && err.rateLimited){ cvFallbackForSearch(series, issue, yearHint, "cv-limited").then(done, done); return; }
+      if (err && err.fetchFailed){ setLookupStatus(err.message + " You can still enter the comic manually below.", true); done(); return; }
       setLookupStatus("Lookup failed: " + err.message + " — check your key in Settings, or enter the comic manually below.", true);
       done();
     });
@@ -1285,30 +1349,61 @@ $("importFile").addEventListener("change", function(){ if ($("importFile").files
 
 /* ---------- settings ---------- */
 $("settingsBtn").addEventListener("click", function(){
-  $("cvKeyInput").value = cvKey; $("cvStatus").textContent = cvKey ? "A key is saved on this device." : "No key saved yet — manual entry and the barcode catalog work fully either way."; $("cvStatus").className = "status-msg ok";
+  $("cvKeyInput").value = cvKey;
+  var ri = $("cvRelayInput"); if (ri) ri.value = relayUrl;
+  $("cvStatus").textContent = cvKey ? "A key is saved on this device." + (usingRelay() ? " Relay is on — lookups go through your relay." : " No relay set — direct calls are blocked by Comic Vine in browsers; add your relay above.") : "No key saved yet — manual entry and the barcode catalog work fully either way."; $("cvStatus").className = "status-msg ok";
   openOverlay("settingsOverlay");
 });
 $("openSettingsFromAdd").addEventListener("click", function(){ closeOverlay("addOverlay"); $("settingsBtn").click(); });
+function persistRelayFromInput(){
+  var ri = $("cvRelayInput");
+  relayUrl = normalizeRelay(ri ? ri.value : relayUrl);
+  if (ri) ri.value = relayUrl;
+  try{ if (relayUrl) localStorage.setItem("iz_relay", relayUrl); else localStorage.removeItem("iz_relay"); }catch(e){}
+  return relayUrl;
+}
 $("cvSaveBtn").addEventListener("click", function(){
   cvKey = $("cvKeyInput").value.trim();
+  persistRelayFromInput();
   try{ if (cvKey) localStorage.setItem("iz_cvkey", cvKey); else localStorage.removeItem("iz_cvkey"); }catch(e){}
-  $("cvStatus").textContent = cvKey ? "Key saved on this device." : "Key cleared."; $("cvStatus").className = "status-msg ok";
+  $("cvStatus").textContent = cvKey ? "Key saved on this device." + (usingRelay() ? " Relay saved too — lookups now go through your relay." : "") : "Key cleared." + (usingRelay() ? " Relay saved." : ""); $("cvStatus").className = "status-msg ok";
   toast(cvKey ? "Comic Vine key saved." : "Comic Vine key cleared.");
+});
+var copyBtn = $("copyRelayCodeBtn");
+if (copyBtn) copyBtn.addEventListener("click", function(){
+  var box = $("relayCodeBox"); if (!box) return;
+  box.select(); box.setSelectionRange(0, box.value.length);
+  var done = function(ok){ var s = $("relayCopyStatus"); if (s){ s.textContent = ok ? "Worker code copied — paste it into your Cloudflare Worker and Deploy." : "Select the code above and copy it manually."; s.className = "status-msg " + (ok ? "ok" : "err"); } };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(function(){ done(true); }, function(){ try{ document.execCommand("copy"); done(true); }catch(e){ done(false); } });
+  else { try{ document.execCommand("copy"); done(true); }catch(e){ done(false); } }
 });
 $("cvTestBtn").addEventListener("click", function(){
   var k = $("cvKeyInput").value.trim();
   if (!k){ $("cvStatus").textContent = "Paste a key first."; $("cvStatus").className = "status-msg err"; return; }
-  $("cvStatus").textContent = "Testing…"; $("cvStatus").className = "status-msg ok";
-  var prev = cvKey; cvKey = k;
-  cvFetch("/publishers/", { limit: 1, field_list: "id" }).then(function(){ $("cvStatus").textContent = "That key works — Comic Vine answered."; $("cvStatus").className = "status-msg ok"; })
-  .catch(function(err){ $("cvStatus").textContent = (err && err.timedOut) ? err.message : "Comic Vine didn't accept that key (" + err.message + "). Double-check the paste."; $("cvStatus").className = "status-msg err"; })
-  .then(function(){ cvKey = prev; });
+  /* Use whatever relay address is currently in the field, even before Save */
+  var prevKey = cvKey, prevRelay = relayUrl;
+  cvKey = k; persistRelayFromInput();
+  var viaRelay = usingRelay();
+  $("cvStatus").textContent = viaRelay ? "Testing through your relay…" : "Testing…"; $("cvStatus").className = "status-msg ok";
+  cvFetch("/publishers/", { limit: 1, field_list: "id" }).then(function(){
+    $("cvStatus").textContent = viaRelay ? "Key works — Comic Vine answered through your relay." : "That key works — Comic Vine answered.";
+    $("cvStatus").className = "status-msg ok";
+  })
+  .catch(function(err){
+    if (err && err.timedOut){ $("cvStatus").textContent = err.message; }
+    else if (err && err.fetchFailed){ $("cvStatus").textContent = err.message; }
+    else if (err && err.rateLimited){ $("cvStatus").textContent = CV_RATE_LIMIT_MSG; }
+    else { $("cvStatus").textContent = "Comic Vine didn't accept that key (" + err.message + "). Double-check the paste."; }
+    $("cvStatus").className = "status-msg err";
+  })
+  .then(function(){ cvKey = prevKey; /* relay typed for the test stays saved — persistRelayFromInput already stored it, which is what the user expects Test to try */ });
 });
 var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
-  if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, and Comic Vine key stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
-  comics = []; wishlist = []; cvKey = "";
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); }catch(e){}
+  if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Comic Vine key, and relay address stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
+  comics = []; wishlist = []; cvKey = ""; relayUrl = "";
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); }catch(e){}
+  var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var ki2 = $("cvKeyInput"); if (ki2) ki2.value = "";
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
 });
