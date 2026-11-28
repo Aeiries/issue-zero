@@ -162,6 +162,12 @@
   .scan-guide-box{ width:78%; height:42%; border:3px solid rgba(255,255,255,.92); border-radius:10px; box-shadow:0 0 0 999px rgba(0,0,0,.28); transition:width .25s ease; }
   .scan-wrap.addon-mode .scan-guide-box{ width:36%; height:46%; border-color:var(--red); }
   .scan-guide-label{ background:rgba(0,0,0,.72); color:#fff; font-size:.8rem; font-weight:700; padding:5px 10px; border-radius:999px; text-align:center; max-width:92%; }
+  .scan-guide{ z-index:3; }
+  .scan-quagga{ display:none; position:relative; width:100%; aspect-ratio:4/3; max-height:300px; background:#000; overflow:hidden; }
+  .scan-wrap.quagga-on .scan-quagga{ display:block; }
+  .scan-wrap.quagga-on video.scan-video{ display:none; }
+  .scan-quagga video{ width:100%; height:100%; object-fit:cover; display:block; }
+  .scan-quagga canvas.drawingBuffer{ position:absolute; left:0; top:0; }
   .scan-formats{ font-size:.78rem; color:var(--muted); margin-top:6px; word-break:break-word; }
   .scan-addon-step{ background:var(--surface); border:2px solid var(--red); border-radius:12px; padding:12px 13px; margin-top:10px; }
   .scan-addon-step strong{ display:block; font-size:.95rem; }
@@ -318,6 +324,7 @@
     <div id="panel-barcode" class="hidden">
       <div class="lookup-box">
         <div class="scan-wrap hidden" id="scanWrap">
+          <div class="scan-quagga" id="scanQuagga"></div>
           <video class="scan-video" id="scanVideo" playsinline muted></video>
           <div class="scan-guide" aria-hidden="true">
             <div class="scan-guide-box"></div>
@@ -1222,9 +1229,18 @@ function applyBarcode(rawMain, rawAddon){
 $("bcDecodeBtn").addEventListener("click", function(){ applyBarcode($("bcInput").value, $("bcAddon").value); });
 var scanStream = null, scanTimer = null, scanGraceTimer = null, scanMain = "", scanAddon = "";
 var scanPhase = "main", scanFormatsList = null, scanEan5Supported = null;
+var scanEngine = null, scanRunning = false, scanQuaggaStarted = false;
 function scanRenderFormatsNote(){
   var el = $("scanFormatsNote"); if (!el) return;
-  if (!("BarcodeDetector" in window)){ el.textContent = "Scanner: no built-in barcode detector in this browser — type the digits below instead."; return; }
+  if (scanEngine === "quagga"){ el.textContent = "Decoder: Issue Zero (reads add-ons)."; return; }
+  if (scanEngine === "builtin"){
+    var base = "Decoder: built-in (add-on may not read).";
+    if (scanFormatsList && scanFormatsList.length) el.textContent = base + " Scanner formats on this phone: " + scanFormatsList.join(", ") + (scanEan5Supported === false ? " — ean_5 (the add-on format) is NOT in this list." : ".");
+    else if (scanFormatsList) el.textContent = base + " This browser didn't report a format list.";
+    else el.textContent = base;
+    return;
+  }
+  if (!("BarcodeDetector" in window)){ el.textContent = "Decoder: Issue Zero (reads add-ons) — it loads when you open the camera."; return; }
   if (scanFormatsList && scanFormatsList.length){
     el.textContent = "Scanner formats on this phone: " + scanFormatsList.join(", ") + (scanEan5Supported === false ? " — ean_5 (the add-on format) is NOT in this list." : ".");
   } else if (scanFormatsList){
@@ -1232,6 +1248,28 @@ function scanRenderFormatsNote(){
   } else {
     el.textContent = "Scanner: built-in scanner — checking which formats this phone reports…";
   }
+}
+/* Quagga2 (@ericblade/quagga2) — a software barcode decoder with EAN
+   supplement support — is loaded lazily, only when the scanner opens,
+   from the pinned CDN build. Resolves true when window.Quagga is ready;
+   false when the script can't load (offline, blocked) so the caller can
+   fall back to the built-in BarcodeDetector flow. */
+var quaggaLoadPromise = null, quaggaLoadFailed = false;
+function loadQuagga(){
+  if (window.Quagga) return Promise.resolve(true);
+  if (quaggaLoadFailed) return Promise.resolve(false);
+  if (quaggaLoadPromise) return quaggaLoadPromise;
+  quaggaLoadPromise = new Promise(function(resolve){
+    var done = false;
+    var timer = setTimeout(function(){ if (!done){ done = true; quaggaLoadFailed = true; resolve(false); } }, 10000);
+    var s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/@ericblade/quagga2@1.8.4/dist/quagga.min.js";
+    s.async = true;
+    s.onload = function(){ if (done) return; done = true; clearTimeout(timer); if (window.Quagga) resolve(true); else { quaggaLoadFailed = true; resolve(false); } };
+    s.onerror = function(){ if (done) return; done = true; clearTimeout(timer); quaggaLoadFailed = true; resolve(false); };
+    document.head.appendChild(s);
+  });
+  return quaggaLoadPromise;
 }
 function scanResolveFormats(){
   var wanted = ["upc_a", "upc_e", "ean_13", "ean_8", "ean_5"];
@@ -1263,7 +1301,7 @@ function enterAddonStep(){
      add-on below and tapping “Look up barcode” combines the pair too. */
   if (scanMain) $("bcInput").value = scanMain;
   var status = $("scanStatus");
-  if (scanEan5Supported === false){
+  if (scanEan5Supported === false && scanEngine !== "quagga"){
     var warn = $("scanEan5Warn"); if (warn) warn.classList.remove("hidden");
     status.textContent = "This phone's built-in scanner doesn't read the add-on format — type the 5 digits below instead";
     status.className = "status-msg err";
@@ -1275,11 +1313,14 @@ function enterAddonStep(){
   }
 }
 function stopScan(){
+  scanRunning = false;
   if (scanTimer){ clearInterval(scanTimer); scanTimer = null; }
   if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
+  if (scanQuaggaStarted){ quaggaStop(); scanQuaggaStarted = false; }
   if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
+  scanEngine = null;
   scanPhase = "main";
-  var wrap = $("scanWrap"); if (wrap){ wrap.classList.add("hidden"); wrap.classList.remove("addon-mode"); }
+  var wrap = $("scanWrap"); if (wrap){ wrap.classList.add("hidden"); wrap.classList.remove("addon-mode"); wrap.classList.remove("quagga-on"); }
   var step = $("scanAddonStep"); if (step) step.classList.add("hidden");
   var warn = $("scanEan5Warn"); if (warn && scanEan5Supported !== false) warn.classList.add("hidden");
   var label = $("scanGuideLabel"); if (label) label.textContent = "Center the main barcode in the box";
@@ -1306,20 +1347,137 @@ $("scanStopBtn").addEventListener("click", function(){
 });
 var skipBtn = $("scanSkipAddonBtn");
 if (skipBtn) skipBtn.addEventListener("click", function(){ finishScan(); });
-$("scanStartBtn").addEventListener("click", function(){
+/* ---------- scan session state machine ----------
+   Both decoder engines feed every detection through processScanCode(),
+   which keeps the session combining behaviour: a main UPC seen in one
+   frame and an EAN-5 add-on seen in a later frame still combine into
+   one lookup, and each step only accepts its first good read (repeated
+   detections of the same code are ignored once a step has its value). */
+function processScanCode(fmtRaw, rawValue){
+  if (!scanRunning) return;
+  var fmt = String(fmtRaw || "").toLowerCase().replace(/-/g, "_");
+  var d = String(rawValue || "").replace(/\D/g, "");
+  if (!d) return;
+  if (fmt.indexOf("+") !== -1){
+    /* Supplemented read (Quagga reports e.g. "ean_13+ean_5"): the code is
+       main + supplement digits glued together. Split by the supplement
+       length so a 2-digit supplement can't corrupt the split. Only the
+       5-digit supplement is the comic add-on. */
+    var suppLen = fmt.indexOf("ean_2") !== -1 ? 2 : 5;
+    if (d.length > suppLen){
+      var mPart = splitBarcode(d.slice(0, d.length - suppLen));
+      if (mPart.main && !scanMain) scanMain = mPart.main;
+      if (suppLen === 5 && !scanAddon && mPart.main && (scanPhase !== "addon" || mPart.main === scanMain)) scanAddon = ("00000" + d.slice(d.length - suppLen)).slice(-5);
+    }
+    return;
+  }
+  var isEan5 = (fmt === "ean_5");
+  if (isEan5 || d.length === 5){
+    if (!scanAddon) scanAddon = isEan5 ? ("00000" + d).slice(-5) : d;
+    return;
+  }
+  if (d.length >= 17){
+    /* Combined read: main + add-on in one rawValue. */
+    var spc = splitBarcode(d);
+    if (!scanMain) scanMain = spc.main;
+    if (spc.addon && !scanAddon && (scanPhase !== "addon" || d.indexOf(scanMain) === 0 || spc.main === scanMain)) scanAddon = spc.addon;
+    if (!scanAddon && scanMain && d.indexOf(scanMain) === 0) scanAddon = d.slice(-5);
+    return;
+  }
+  if (d.length >= 11){
+    if (!scanMain){
+      var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon;
+    } else if (scanPhase === "addon" && d !== scanMain){
+      /* Add-on step: another UPC-length read whose digits differ from the
+         captured main — on many phones this is the combined main+add-on
+         read arriving second. Take its add-on part; a plain different UPC
+         with no extra digits is ignored so a neighbouring comic can't
+         corrupt it. */
+      var sp3 = splitBarcode(d);
+      if (sp3.addon && !scanAddon) scanAddon = sp3.addon;
+      else if (d.indexOf(scanMain) === 0 && d.length > scanMain.length && !scanAddon) scanAddon = d.slice(-5);
+    }
+  }
+}
+function scanPostDetect(){
+  if (!scanRunning) return;
+  if (scanMain && scanAddon){ finishScan(); return; }
+  if (scanMain && scanPhase === "main"){ enterAddonStep(); return; }
+  if (scanAddon && !scanMain && scanPhase === "main"){
+    var status = $("scanStatus");
+    status.textContent = "Got the add-on code — now point at the main barcode…"; status.className = "status-msg ok";
+  }
+}
+function onQuaggaDetected(result){
+  if (!scanRunning || scanEngine !== "quagga") return;
+  if (!result || !result.codeResult || !result.codeResult.code) return;
+  processScanCode(result.codeResult.format, result.codeResult.code);
+  scanPostDetect();
+}
+function quaggaStop(){
+  if (!window.Quagga) return;
+  try{ window.Quagga.offDetected(onQuaggaDetected); }catch(e){}
+  try{ window.Quagga.stop(); }catch(e){}
+  var t = $("scanQuagga"); if (t) t.innerHTML = "";
+}
+function beginScanUI(){
+  scanMain = ""; scanAddon = ""; scanGraceTimer = null; scanPhase = "main"; scanRunning = true; scanEngine = null;
+  var wrap = $("scanWrap"); if (wrap){ wrap.classList.remove("hidden"); wrap.classList.remove("addon-mode"); wrap.classList.remove("quagga-on"); }
+  var step0 = $("scanAddonStep"); if (step0) step0.classList.add("hidden");
+  var warn0 = $("scanEan5Warn"); if (warn0) warn0.classList.add("hidden");
+  var label0 = $("scanGuideLabel"); if (label0) label0.textContent = "Center the main barcode in the box";
+  $("scanStartBtn").classList.add("hidden"); $("scanStopBtn").classList.remove("hidden");
   var status = $("scanStatus");
-  scanRenderFormatsNote();
-  if (!("BarcodeDetector" in window)){ status.textContent = "This browser doesn't include a built-in barcode detector — type the barcode digits below instead; the lookup works the same."; status.className = "status-msg err"; scanRenderFormatsNote(); return; }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ status.textContent = "Camera access isn't available here — type the barcode digits below instead."; status.className = "status-msg err"; return; }
+  status.textContent = "Step 1 of 2 — point the camera at the main barcode…"; status.className = "status-msg ok";
+}
+function startQuaggaScan(){
+  var target = $("scanQuagga");
+  var wrap = $("scanWrap");
+  if (!target || !window.Quagga){ startBuiltinScan(); return; }
+  /* The target must be visible before init — Quagga sizes its video and
+     canvas from the container. quagga-on also hides the built-in path's
+     <video>, which stays empty in this mode. */
+  if (wrap) wrap.classList.add("quagga-on");
+  scanQuaggaStarted = true;
+  var cfg = {
+    inputStream: { name: "Live", type: "LiveStream", target: target, constraints: { facingMode: "environment" } },
+    decoder: { readers: [
+      "upc_reader",
+      "upc_e_reader",
+      "ean_reader",
+      "ean_8_reader",
+      /* A supplements-configured ean_reader can't read plain EAN-13, so
+         the plain ean_reader above and this extended one are both
+         required — together they cover plain UPC/EAN and UPC/EAN with
+         the 5-digit add-on glued on. */
+      { format: "ean_reader", config: { supplements: ["ean_5_reader", "ean_2_reader"] } }
+    ] },
+    locate: true,
+    frequency: 10,
+    numOfWorkers: 0,
+    locator: { patchSize: "medium", halfSample: true }
+  };
+  try{
+    window.Quagga.init(cfg, function(err){
+      if (!scanRunning){ quaggaStop(); scanQuaggaStarted = false; return; }
+      if (err){ quaggaStop(); scanQuaggaStarted = false; if (wrap) wrap.classList.remove("quagga-on"); startBuiltinScan(); return; }
+      scanEngine = "quagga";
+      scanRenderFormatsNote();
+      window.Quagga.onDetected(onQuaggaDetected);
+      try{ window.Quagga.start(); }
+      catch(e){ quaggaStop(); scanQuaggaStarted = false; if (wrap) wrap.classList.remove("quagga-on"); startBuiltinScan(); }
+    });
+  }catch(e){ quaggaStop(); scanQuaggaStarted = false; if (wrap) wrap.classList.remove("quagga-on"); startBuiltinScan(); }
+}
+function startBuiltinScan(){
+  var status = $("scanStatus");
+  if (!scanRunning) return;
+  if (!("BarcodeDetector" in window)){ stopScan(); status.textContent = "This browser doesn't include a built-in barcode detector — type the barcode digits below instead; the lookup works the same."; status.className = "status-msg err"; scanRenderFormatsNote(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ stopScan(); status.textContent = "Camera access isn't available here — type the barcode digits below instead."; status.className = "status-msg err"; return; }
   navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function(stream){
-    scanStream = stream; scanMain = ""; scanAddon = ""; scanGraceTimer = null; scanPhase = "main";
+    if (!scanRunning){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+    scanStream = stream; scanEngine = "builtin"; scanRenderFormatsNote();
     var video = $("scanVideo"); video.srcObject = stream;
-    var wrap = $("scanWrap"); if (wrap){ wrap.classList.remove("hidden"); wrap.classList.remove("addon-mode"); }
-    var step0 = $("scanAddonStep"); if (step0) step0.classList.add("hidden");
-    var warn0 = $("scanEan5Warn"); if (warn0) warn0.classList.add("hidden");
-    var label0 = $("scanGuideLabel"); if (label0) label0.textContent = "Center the main barcode in the box";
-    $("scanStartBtn").classList.add("hidden"); $("scanStopBtn").classList.remove("hidden");
-    status.textContent = "Step 1 of 2 — point the camera at the main barcode…"; status.className = "status-msg ok";
     video.play();
     /* The add-on is an EAN-5 supplemental, a separate barcode printed beside
        the UPC — it has to be requested explicitly or the detector never
@@ -1336,47 +1494,26 @@ $("scanStartBtn").addEventListener("click", function(){
           /* Session combining: every detection in the session is collected,
              so a main UPC seen in one frame and an EAN-5 seen in a later
              frame still combine into one lookup. */
-          codes.forEach(function(cd){
-            var fmt = String(cd.format || "").toLowerCase().replace(/-/g, "_");
-            var d = String(cd.rawValue || "").replace(/\D/g, "");
-            if (!d) return;
-            var isEan5 = (fmt === "ean_5");
-            if (isEan5 || d.length === 5){
-              if (!scanAddon) scanAddon = isEan5 ? ("00000" + d).slice(-5) : d;
-              return;
-            }
-            if (d.length >= 17){
-              /* Combined read: main + add-on in one rawValue. */
-              var spc = splitBarcode(d);
-              if (!scanMain) scanMain = spc.main;
-              if (spc.addon && !scanAddon && (scanPhase !== "addon" || d.indexOf(scanMain) === 0 || spc.main === scanMain)) scanAddon = spc.addon;
-              if (!scanAddon && scanMain && d.indexOf(scanMain) === 0) scanAddon = d.slice(-5);
-              return;
-            }
-            if (d.length >= 11){
-              if (!scanMain){
-                var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon;
-              } else if (scanPhase === "addon" && d !== scanMain){
-                /* Add-on step: another UPC-length read whose digits differ
-                   from the captured main — on many phones this is the
-                   combined main+add-on read arriving second. Take its
-                   add-on part; a plain different UPC with no extra digits
-                   is ignored so a neighbouring comic can't corrupt it. */
-                var sp3 = splitBarcode(d);
-                if (sp3.addon && !scanAddon) scanAddon = sp3.addon;
-                else if (d.indexOf(scanMain) === 0 && d.length > scanMain.length && !scanAddon) scanAddon = d.slice(-5);
-              }
-            }
-          });
-          if (scanMain && scanAddon){ finishScan(); return; }
-          if (scanMain && scanPhase === "main"){ enterAddonStep(); return; }
-          if (scanAddon && !scanMain && scanPhase === "main"){
-            status.textContent = "Got the add-on code — now point at the main barcode…"; status.className = "status-msg ok";
-          }
+          codes.forEach(function(cd){ processScanCode(cd.format, cd.rawValue); });
+          scanPostDetect();
         }).catch(function(){});
       }, 450);
     });
-  }).catch(function(){ status.textContent = "Camera permission was denied — type the barcode digits below instead."; status.className = "status-msg err"; });
+  }).catch(function(){ if (!scanRunning) return; stopScan(); status.textContent = "Camera permission was denied — type the barcode digits below instead."; status.className = "status-msg err"; });
+}
+$("scanStartBtn").addEventListener("click", function(){
+  scanRenderFormatsNote();
+  beginScanUI();
+  /* Quagga2 decodes in software and reads EAN supplementals — the 5-digit
+     add-on this phone's built-in detector never delivers — so it is the
+     primary engine. It loads lazily from the CDN; if the script can't
+     load or Quagga can't start (e.g. offline), the built-in detector
+     flow runs instead, unchanged. */
+  loadQuagga().then(function(ok){
+    if (!scanRunning) return; /* scanner was closed while it loaded */
+    if (ok) startQuaggaScan();
+    else startBuiltinScan();
+  });
 });
 /* Show the format diagnostics as soon as the page loads, not only mid-scan. */
 scanRenderFormatsNote();
