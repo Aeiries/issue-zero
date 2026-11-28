@@ -693,16 +693,8 @@ function applyMatch(m){
   $("lookupPreview").classList.toggle("hidden", !img);
   document.querySelectorAll(".run-opt").forEach(function(b){ b.classList.toggle("selected", b.getAttribute("data-mid") === m._mid); });
 }
-$("lookupBtn").addEventListener("click", function(){
-  var series = ($("lkSeries").value || $("fSeries").value).trim();
-  var issue = ($("lkIssue").value || $("fIssue").value).trim();
-  var yearHint = parseInt(($("lkYear").value || $("fYear").value), 10);
-  if (!cvKey){ setLookupStatus("Add your free Comic Vine key in Settings first — manual entry below still works.", true); return; }
-  if (!series || !issue){ setLookupStatus("Enter a series name and an issue number first.", true); return; }
-  setLookupStatus("Searching Comic Vine for " + series + " #" + issue + "…");
-  $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
-  $("lookupBtn").disabled = true;
-  cvFetch("/search/", { query: series, resources: "volume", limit: 10, field_list: "id,name,start_year,publisher,count_of_issues" })
+function cvFindMatches(series, issue, yearHint){
+  return cvFetch("/search/", { query: series, resources: "volume", limit: 10, field_list: "id,name,start_year,publisher,count_of_issues" })
   .then(function(vols){
     vols = (vols || []).filter(function(v){ return v && v.name; });
     var qn = normName(series);
@@ -725,7 +717,24 @@ $("lookupBtn").addEventListener("click", function(){
       });
     });
     return chain.then(function(){ return matches; });
-  })
+  });
+}
+function cvPickMatch(matches, yearHint){
+  if (!matches.length) return null;
+  if (matches.length === 1) return matches[0];
+  var hinted = yearHint ? matches.filter(function(m){ return parseInt(m.volume.start_year,10) === yearHint; })[0] : null;
+  return hinted || matches[0];
+}
+$("lookupBtn").addEventListener("click", function(){
+  var series = ($("lkSeries").value || $("fSeries").value).trim();
+  var issue = ($("lkIssue").value || $("fIssue").value).trim();
+  var yearHint = parseInt(($("lkYear").value || $("fYear").value), 10);
+  if (!cvKey){ setLookupStatus("Add your free Comic Vine key in Settings first — manual entry below still works.", true); return; }
+  if (!series || !issue){ setLookupStatus("Enter a series name and an issue number first.", true); return; }
+  setLookupStatus("Searching Comic Vine for " + series + " #" + issue + "…");
+  $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
+  $("lookupBtn").disabled = true;
+  cvFindMatches(series, issue, yearHint)
   .then(function(matches){
     $("lookupBtn").disabled = false;
     if (!matches.length){ setLookupStatus("Comic Vine has that series, but no issue #" + issue + " in the runs checked. Double-check the number, add a year hint, or enter it manually below.", true); return; }
@@ -789,32 +798,28 @@ function coverUrlVariants(url){
   if (m){ ["400", "200", "1200"].forEach(function(w){ var v = m[1] + "w" + w + m[2] + (m[3] || ""); if (out.indexOf(v) === -1) out.push(v); }); }
   return out;
 }
-function cvCoverFor(series, issue, yearHint){
-  if (!cvKey || !series || !issue) return Promise.resolve("");
-  return cvFetch("/search/", { query: series, resources: "volume", limit: 10, field_list: "id,name,start_year,publisher,count_of_issues" })
-  .then(function(vols){
-    vols = (vols || []).filter(function(v){ return v && v.name; });
-    var qn = normName(series);
-    vols = vols.filter(function(v){ var vn = normName(v.name); return vn === qn || vn.indexOf(qn) === 0 || qn.indexOf(vn) === 0 || vn.indexOf(qn) !== -1; }).slice(0, 5);
-    vols.sort(function(a, b){
-      var ah = yearHint && parseInt(a.start_year, 10) === yearHint ? 0 : 1, bh = yearHint && parseInt(b.start_year, 10) === yearHint ? 0 : 1;
-      if (ah !== bh) return ah - bh;
-      var ae = normName(a.name) === qn ? 0 : 1, be = normName(b.name) === qn ? 0 : 1;
-      if (ae !== be) return ae - be;
-      return (b.count_of_issues || 0) - (a.count_of_issues || 0);
-    });
-    var found = "";
-    var chain = Promise.resolve();
-    vols.forEach(function(v){
-      chain = chain.then(function(){
-        if (found) return null;
-        return cvFetch("/issues/", { filter: "volume:" + v.id + ",issue_number:" + issue, limit: 5, field_list: "id,issue_number,image" })
-        .then(function(issues){ (issues || []).forEach(function(iss){ if (!found && iss.image){ var u = iss.image.original_url || iss.image.medium_url || iss.image.small_url || ""; if (u) found = u; } }); })
-        .catch(function(){});
+function cvCoverViaSearch(series, issue, yearHint){
+  /* The barcode fallback deliberately runs the exact lookup the Search tab
+     uses (cvFindMatches + cvPickMatch + applyMatch's cover choice), so a
+     scan ends up with the same cover a manual search would have found. */
+  if (!cvKey || !series || !issue) return Promise.resolve(null);
+  return cvFindMatches(series, issue, yearHint).then(function(matches){
+    var m = cvPickMatch(matches, yearHint);
+    if (!m || !m.issue.image) return null;
+    var img = m.issue.image;
+    var urls = [];
+    [img.original_url, img.medium_url, img.small_url].forEach(function(u){ if (u && urls.indexOf(u) === -1) urls.push(u); });
+    var chain = Promise.resolve("");
+    urls.forEach(function(u){
+      chain = chain.then(function(good){
+        if (good) return good;
+        return loadImageOk(u).then(function(ok){ return ok ? u : ""; });
       });
     });
-    return chain.then(function(){ return found; });
-  }).catch(function(){ return ""; });
+    return chain.then(function(good){
+      return good ? { url: good, volumeId: m.volume.id ? String(m.volume.id) : "", story: m.issue.name || "" } : null;
+    });
+  }).catch(function(){ return null; });
 }
 function resolveBarcodeCover(c, yr, done){
   var variants = c.coverUrl ? coverUrlVariants(c.coverUrl) : [];
@@ -828,9 +833,9 @@ function resolveBarcodeCover(c, yr, done){
   chain.then(function(good){
     if (good){ done(good, "catalog"); return; }
     var issue = c.number ? String(c.number) : $("fIssue").value.trim();
-    cvCoverFor(c.seriesTitle || $("fSeries").value.trim(), issue, parseInt(yr, 10) || null).then(function(cv){
-      if (!cv){ done("", ""); return; }
-      loadImageOk(cv).then(function(ok){ done(ok ? cv : "", ok ? "comicvine" : ""); });
+    cvCoverViaSearch(c.seriesTitle || $("fSeries").value.trim(), issue, parseInt(yr, 10) || null).then(function(found){
+      if (!found){ done("", ""); return; }
+      done(found.url, "comicvine", found);
     });
   });
 }
@@ -848,10 +853,14 @@ function applyBarcodeCandidate(c, onCover){
   if (vparts.length) $("fVariant").value = vparts.join(" · ");
   var seq = ++bcCoverSeq;
   $("bcPreview").classList.add("hidden");
-  resolveBarcodeCover(c, yr, function(url, source){
+  resolveBarcodeCover(c, yr, function(url, source, cvMatch){
     if (seq !== bcCoverSeq) return;
     if (url){
       $("fCoverUrl").value = url; updateCoverPreview();
+      if (cvMatch){
+        if (cvMatch.volumeId) $("fVolumeId").value = cvMatch.volumeId;
+        if (cvMatch.story && !$("fStory").value) $("fStory").value = cvMatch.story;
+      }
       $("bcCover").src = url;
       $("bcTitle").textContent = (c.seriesTitle || "") + (c.number ? " #" + c.number : "");
       $("bcSub").textContent = [c.issueTitle, yr, c.publisher, c.editionName].filter(Boolean).join(" · ");
