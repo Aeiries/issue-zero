@@ -314,7 +314,7 @@
           <img id="bcCover" alt="Cover found by barcode lookup" />
           <div><strong id="bcTitle"></strong><p class="kbd-note" id="bcSub"></p></div>
         </div>
-        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. Camera scanning uses your browser's built-in barcode detector where available.</p>
+        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. Camera scanning uses your browser's built-in barcode detector where available and reads the add-on too — just keep both codes in frame.</p>
       </div>
     </div>
 
@@ -668,13 +668,22 @@ function cvUrl(path, params){
 }
 function cvFetch(path, params){
   return fetch(cvUrl(path, params)).then(function(r){
-    if (!r.ok) throw new Error("Comic Vine returned HTTP " + r.status);
+    if (!r.ok){
+      var e = new Error("Comic Vine returned HTTP " + r.status);
+      if (r.status === 420 || r.status === 429) e.rateLimited = true;
+      throw e;
+    }
     return r.json();
   }).then(function(j){
-    if (j.error && j.error !== "OK") throw new Error(j.error);
+    if (j.error && j.error !== "OK"){
+      var e2 = new Error(j.error);
+      if (/rate limit/i.test(String(j.error))) e2.rateLimited = true;
+      throw e2;
+    }
     return j.results;
   });
 }
+var CV_RATE_LIMIT_MSG = "Comic Vine is limiting lookups right now, so covers are paused — details are filled in, and covers should work again within the hour.";
 function setLookupStatus(msg, isErr){ var s = $("lookupStatus"); s.textContent = msg; s.className = "status-msg " + (isErr ? "err" : "ok"); }
 function applyMatch(m){
   var vol = m.volume, iss = m.issue;
@@ -708,15 +717,19 @@ function cvFindMatches(series, issue, yearHint){
       return (b.count_of_issues || 0) - (a.count_of_issues || 0);
     });
     var matches = [];
+    var sawRateLimit = false;
     var chain = Promise.resolve();
     vols.forEach(function(v){
       chain = chain.then(function(){
         return cvFetch("/issues/", { filter: "volume:" + v.id + ",issue_number:" + issue, limit: 5, field_list: "id,name,issue_number,cover_date,store_date,image" })
         .then(function(issues){ (issues || []).forEach(function(iss){ matches.push({ volume: v, issue: iss, _mid: uid() }); }); })
-        .catch(function(){ /* a volume with no match just yields nothing */ });
+        .catch(function(err){ if (err && err.rateLimited) sawRateLimit = true; /* a volume with no match just yields nothing */ });
       });
     });
-    return chain.then(function(){ return matches; });
+    return chain.then(function(){
+      if (!matches.length && sawRateLimit){ var e = new Error("Comic Vine rate limit"); e.rateLimited = true; throw e; }
+      return matches;
+    });
   });
 }
 function cvPickMatch(matches, yearHint){
@@ -752,7 +765,8 @@ $("lookupBtn").addEventListener("click", function(){
   })
   .catch(function(err){
     $("lookupBtn").disabled = false;
-    setLookupStatus("Lookup failed: " + err.message + " — check your key in Settings, or enter the comic manually below.", true);
+    if (err && err.rateLimited) setLookupStatus(CV_RATE_LIMIT_MSG + " Try again in a bit, or enter the comic manually below.", true);
+    else setLookupStatus("Lookup failed: " + err.message + " — check your key in Settings, or enter the comic manually below.", true);
   });
 });
 
@@ -819,7 +833,10 @@ function cvCoverViaSearch(series, issue, yearHint){
     return chain.then(function(good){
       return good ? { url: good, volumeId: m.volume.id ? String(m.volume.id) : "", story: m.issue.name || "" } : null;
     });
-  }).catch(function(){ return null; });
+  }).catch(function(err){
+    if (err && err.rateLimited) return { rateLimited: true };
+    return null;
+  });
 }
 function resolveBarcodeCover(c, yr, done){
   var variants = c.coverUrl ? coverUrlVariants(c.coverUrl) : [];
@@ -834,6 +851,7 @@ function resolveBarcodeCover(c, yr, done){
     if (good){ done(good, "catalog"); return; }
     var issue = c.number ? String(c.number) : $("fIssue").value.trim();
     cvCoverViaSearch(c.seriesTitle || $("fSeries").value.trim(), issue, parseInt(yr, 10) || null).then(function(found){
+      if (found && found.rateLimited){ done("", "", null, true); return; }
       if (!found){ done("", ""); return; }
       done(found.url, "comicvine", found);
     });
@@ -853,7 +871,7 @@ function applyBarcodeCandidate(c, onCover){
   if (vparts.length) $("fVariant").value = vparts.join(" · ");
   var seq = ++bcCoverSeq;
   $("bcPreview").classList.add("hidden");
-  resolveBarcodeCover(c, yr, function(url, source, cvMatch){
+  resolveBarcodeCover(c, yr, function(url, source, cvMatch, rateLimited){
     if (seq !== bcCoverSeq) return;
     if (url){
       $("fCoverUrl").value = url; updateCoverPreview();
@@ -866,7 +884,7 @@ function applyBarcodeCandidate(c, onCover){
       $("bcSub").textContent = [c.issueTitle, yr, c.publisher, c.editionName].filter(Boolean).join(" · ");
       $("bcPreview").classList.remove("hidden");
     }
-    if (onCover) onCover({ ok: !!url, source: source, hadCatalogCover: !!c.coverUrl });
+    if (onCover) onCover({ ok: !!url, source: source, hadCatalogCover: !!c.coverUrl, rateLimited: !!rateLimited });
   });
 }
 function applyBarcode(rawMain, rawAddon){
@@ -907,6 +925,7 @@ function applyBarcode(rawMain, rawAddon){
       applyBarcodeCandidate(c, function(res){
         if (res.ok && res.source === "catalog") setBcStatus(base + "Details and cover are filled in below." + hint, "ok");
         else if (res.ok) setBcStatus(base + "Details are filled in below. The catalog's cover image wouldn't load, so the cover was pulled from Comic Vine instead." + hint, "ok");
+        else if (res.rateLimited) setBcStatus(base + CV_RATE_LIMIT_MSG + " You can still save the comic now and add a cover photo in the form below." + hint, "err");
         else setBcStatus(base + "Details are filled in below, but no working cover could be loaded" + (cvKey ? "." : " — if you add your free Comic Vine key in Settings, covers can also be pulled from there.") + " You can add a cover photo in the form below." + hint, "err");
       });
       setBcStatus(base + "Checking that the cover loads…", "ok");
@@ -923,6 +942,7 @@ function applyBarcode(rawMain, rawAddon){
         var msg = "Filled in — " + (c.seriesTitle || "") + (c.number ? " #" + c.number : "") + ". ";
         if (res.ok && res.source === "catalog") setBcStatus(msg + "Cover loaded too — check the details below, then Save comic.", "ok");
         else if (res.ok) setBcStatus(msg + "The catalog's cover image wouldn't load, so the cover was pulled from Comic Vine instead. Check the details below, then Save comic.", "ok");
+        else if (res.rateLimited) setBcStatus(msg + CV_RATE_LIMIT_MSG + " You can still save the comic now and add a cover photo in the form below.", "err");
         else setBcStatus(msg + "No working cover could be loaded — you can add a cover photo in the form below, then Save comic.", "err");
       });
       $("bcPicker").querySelectorAll(".run-opt").forEach(function(x){ x.classList.toggle("selected", x === b); });
@@ -963,26 +983,43 @@ $("scanStartBtn").addEventListener("click", function(){
     scanStream = stream; scanMain = ""; scanAddon = ""; scanGraceTimer = null;
     var video = $("scanVideo"); video.srcObject = stream; video.classList.remove("hidden");
     $("scanStartBtn").classList.add("hidden"); $("scanStopBtn").classList.remove("hidden");
-    status.textContent = "Point the camera at the comic's barcode…"; status.className = "status-msg ok";
+    status.textContent = "Point the camera at the comic's barcode — frame the main code and the small 5-digit code beside it together…"; status.className = "status-msg ok";
     video.play();
-    var detector = new window.BarcodeDetector({ formats: ["upc_a", "upc_e", "ean_13", "ean_8"] });
-    scanTimer = setInterval(function(){
-      detector.detect(video).then(function(codes){
-        if (!codes || !codes.length) return;
-        codes.forEach(function(cd){
-          var d = String(cd.rawValue || "").replace(/\D/g, "");
-          if (d.length === 5){ if (!scanAddon) scanAddon = d; }
-          else if (d.length >= 11 && !scanMain){ var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon; }
-        });
-        if (scanMain && scanAddon){ finishScan(); return; }
-        if (scanMain && !scanGraceTimer){
-          status.textContent = "Got the main barcode — now point at the small 5-digit code beside it, or wait a moment to look up without it…"; status.className = "status-msg ok";
-          scanGraceTimer = setTimeout(finishScan, 4000);
-        } else if (scanAddon && !scanMain){
-          status.textContent = "Got the add-on code — now point at the main barcode…"; status.className = "status-msg ok";
-        }
-      }).catch(function(){});
-    }, 450);
+    /* The add-on is an EAN-5 supplemental, a separate barcode printed beside
+       the UPC — it has to be requested explicitly or the detector never
+       reports it. Filter the wanted formats through getSupportedFormats()
+       where the browser offers it, since some reject unknown formats. */
+    var wanted = ["upc_a", "upc_e", "ean_13", "ean_8", "ean_5"];
+    var formatsReady = (typeof window.BarcodeDetector.getSupportedFormats === "function")
+      ? window.BarcodeDetector.getSupportedFormats().then(function(supported){
+          var f = wanted.filter(function(x){ return supported.indexOf(x) !== -1; });
+          return f.length ? f : wanted;
+        }).catch(function(){ return wanted; })
+      : Promise.resolve(wanted);
+    formatsReady.then(function(formats){
+      if (!scanStream) return; /* scan was stopped while formats resolved */
+      var detector = new window.BarcodeDetector({ formats: formats });
+      scanTimer = setInterval(function(){
+        detector.detect(video).then(function(codes){
+          if (!codes || !codes.length) return;
+          /* One frame can carry both barcodes: collect every detection in
+             the session and combine a 12-digit UPC with a 5-digit EAN-5
+             whenever each has been seen. */
+          codes.forEach(function(cd){
+            var d = String(cd.rawValue || "").replace(/\D/g, "");
+            if (d.length === 5){ if (!scanAddon) scanAddon = d; }
+            else if (d.length >= 11 && !scanMain){ var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon; }
+          });
+          if (scanMain && scanAddon){ finishScan(); return; }
+          if (scanMain && !scanGraceTimer){
+            status.textContent = "Got the main barcode — keep the small 5-digit code beside it in frame a moment longer, or wait to look up without it…"; status.className = "status-msg ok";
+            scanGraceTimer = setTimeout(finishScan, 6000);
+          } else if (scanAddon && !scanMain){
+            status.textContent = "Got the add-on code — now point at the main barcode…"; status.className = "status-msg ok";
+          }
+        }).catch(function(){});
+      }, 450);
+    });
   }).catch(function(){ status.textContent = "Camera permission was denied — type the barcode digits below instead."; status.className = "status-msg err"; });
 });
 
