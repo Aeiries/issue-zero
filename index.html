@@ -290,7 +290,7 @@
           <img id="lookupCover" alt="Cover found by lookup" />
           <div><strong id="lookupTitle"></strong><p class="kbd-note" id="lookupSub"></p></div>
         </div>
-        <p class="kbd-note" id="noKeyNote">Lookups need your own free Comic Vine API key — add it in <button class="btn small" type="button" id="openSettingsFromAdd" style="vertical-align:middle">Settings</button> Manual entry and barcode details below work without one.</p>
+        <p class="kbd-note" id="noKeyNote">Lookups need your own free Comic Vine API key — add it in <button class="btn small" type="button" id="openSettingsFromAdd" style="vertical-align:middle">Settings</button> Manual entry and the barcode lookup work without one.</p>
       </div>
     </div>
 
@@ -304,11 +304,17 @@
         </div>
         <p class="status-msg" id="scanStatus"></p>
         <div class="form-grid" style="margin-top:10px">
-          <div class="span2m"><label class="flabel" for="bcInput">Or type the barcode</label><input class="field-input" id="bcInput" inputmode="numeric" placeholder="UPC under the barcode, incl. the 5-digit add-on if present" /></div>
-          <div style="display:flex;align-items:flex-end"><button class="btn" type="button" id="bcDecodeBtn" style="width:100%">Decode</button></div>
+          <div class="span2m"><label class="flabel" for="bcInput">Or type the barcode</label><input class="field-input" id="bcInput" inputmode="numeric" placeholder="Digits under the main barcode" /></div>
+          <div><label class="flabel" for="bcAddon">Add-on (5 digits)</label><input class="field-input" id="bcAddon" inputmode="numeric" placeholder="e.g. 00511" /></div>
+          <div class="full"><button class="btn" type="button" id="bcDecodeBtn" style="width:100%">Look up barcode</button></div>
         </div>
         <p class="status-msg" id="bcResult"></p>
-        <p class="kbd-note">A comic's UPC add-on (the short 5-digit code after the main barcode) carries the issue number — Issue Zero reads the publisher and issue from it, then uses your Comic Vine key to pull the matching cover. Camera scanning uses your browser's built-in barcode detector where available.</p>
+        <div class="run-picker" id="bcPicker"></div>
+        <div class="cover-preview hidden" id="bcPreview">
+          <img id="bcCover" alt="Cover found by barcode lookup" />
+          <div><strong id="bcTitle"></strong><p class="kbd-note" id="bcSub"></p></div>
+        </div>
+        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. Camera scanning uses your browser's built-in barcode detector where available.</p>
       </div>
     </div>
 
@@ -381,7 +387,7 @@
       <button class="btn icon-btn x" type="button" data-close="settingsOverlay" aria-label="Close">✕</button>
     </div>
     <h3 style="font-size:1rem;margin-bottom:6px">Comic Vine API key</h3>
-    <p style="font-size:.92rem;color:var(--muted)">Cover lookups and barcode matching run on Comic Vine's database. Issue Zero has no shared key — each person uses their own <strong>free</strong> key, so nobody can burn through anyone else's limits.</p>
+    <p style="font-size:.92rem;color:var(--muted)">Series search and cover lookups run on Comic Vine's database. Issue Zero has no shared key — each person uses their own <strong>free</strong> key, so nobody can burn through anyone else's limits. Barcode scans are matched by a separate free catalog and don't need this key.</p>
     <ol style="font-size:.92rem;color:var(--muted);padding-left:20px;margin:10px 0">
       <li>Go to <a href="https://comicvine.gamespot.com/api/" target="_blank" rel="noopener">comicvine.gamespot.com/api</a> and create a free Comic Vine account (or sign in).</li>
       <li>Your personal API key is shown on that page — copy it.</li>
@@ -580,17 +586,17 @@ document.querySelectorAll(".method-tab").forEach(function(t){ t.addEventListener
 function updateCoverPreview(){
   var url = $("fCoverUrl").value;
   $("formCoverPreview").classList.toggle("hidden", !url);
-  if (url){ $("formCoverImg").src = url; $("formCoverNote").textContent = url.indexOf("data:") === 0 ? "Cover photo stored on this device." : "Cover from Comic Vine."; }
+  if (url){ $("formCoverImg").src = url; $("formCoverNote").textContent = url.indexOf("data:") === 0 ? "Cover photo stored on this device." : "Cover found by lookup."; }
 }
 function openAdd(editId){
   editingId = editId || null; pendingDup = false;
   $("dupWarn").classList.remove("show");
   $("addTitle").textContent = editId ? "Edit comic" : "Add comic";
   $("deleteComicBtn").classList.toggle("hidden", !editId);
-  ["fId","fSeries","fIssue","fVariant","fYear","fPublisher","fStory","fBox","fPrice","fValue","fBarcode","fNotes","lkSeries","lkIssue","lkYear","bcInput"].forEach(function(id){ $(id).value = ""; });
+  ["fId","fSeries","fIssue","fVariant","fYear","fPublisher","fStory","fBox","fPrice","fValue","fBarcode","fNotes","lkSeries","lkIssue","lkYear","bcInput","bcAddon"].forEach(function(id){ $(id).value = ""; });
   $("fCondition").value = ""; $("fCoverUrl").value = ""; $("fVolumeId").value = ""; $("fCoverFile").value = "";
   $("lookupStatus").textContent = ""; $("lookupStatus").className = "status-msg"; $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
-  $("scanStatus").textContent = ""; $("bcResult").textContent = "";
+  $("scanStatus").textContent = ""; $("bcResult").textContent = ""; $("bcResult").className = "status-msg"; $("bcPicker").innerHTML = ""; $("bcPreview").classList.add("hidden");
   $("noKeyNote").style.display = cvKey ? "none" : "block";
   $("lookupBtn").disabled = !cvKey; $("lookupBtn").style.opacity = cvKey ? "1" : ".55";
   if (editId){
@@ -739,47 +745,132 @@ $("lookupBtn").addEventListener("click", function(){
 });
 
 /* ---------- barcode ---------- */
-var PUBLISHER_PREFIX = { "759606": "Marvel Comics", "761941": "DC Comics", "827714": "IDW Publishing", "782931": "Dark Horse Comics" };
-function parseBarcode(code){
-  var digits = String(code || "").replace(/\D/g, "");
-  var out = { code: digits, publisher: "", issue: "" };
+var PUBLISHER_PREFIX = { "759606": "Marvel Comics", "071486": "Marvel Comics", "761941": "DC Comics", "070989": "DC Comics", "827714": "IDW Publishing", "782931": "Dark Horse Comics" };
+function splitBarcode(raw){
+  var digits = String(raw || "").replace(/\D/g, "");
+  var out = { main: "", addon: "" };
   if (!digits) return out;
-  var prefix = digits.slice(0, 6);
+  if (digits.length >= 18){ out.main = digits.slice(0, 13); out.addon = digits.slice(13, 18); }
+  else if (digits.length >= 14){ out.main = digits.slice(0, 12); out.addon = digits.slice(12, 17); }
+  else out.main = digits;
+  if (out.main.length === 13 && out.main.charAt(0) === "0") out.main = out.main.slice(1);
+  return out;
+}
+function parseBarcode(main, addon){
+  var out = { publisher: "", issue: "", cover: "", printing: "" };
+  var prefix = String(main || "").slice(0, 6);
   if (PUBLISHER_PREFIX[prefix]) out.publisher = PUBLISHER_PREFIX[prefix];
-  if (digits.length >= 17){
-    var addon = digits.slice(-5);
-    var iss = parseInt(addon.slice(0,3), 10);
+  var a = String(addon || "").replace(/\D/g, "");
+  if (a.length === 5){
+    var iss = parseInt(a.slice(0, 3), 10);
     if (iss) out.issue = String(iss);
+    out.cover = a.charAt(3); out.printing = a.charAt(4);
   }
   return out;
 }
-function applyBarcode(code){
-  var p = parseBarcode(code);
-  if (!p.code){ $("bcResult").textContent = "That doesn't look like a barcode yet — type the digits under the barcode."; $("bcResult").className = "status-msg err"; return; }
-  $("fBarcode").value = p.code; $("bcInput").value = p.code;
+function setBcStatus(msg, cls){ var s = $("bcResult"); s.textContent = msg; s.className = "status-msg " + (cls || ""); }
+function applyBarcodeCandidate(c){
+  if (c.seriesTitle){ $("fSeries").value = c.seriesTitle; $("lkSeries").value = c.seriesTitle; }
+  if (c.number){ $("fIssue").value = String(c.number); $("lkIssue").value = String(c.number); }
+  var yr = c.seriesStartYear ? String(c.seriesStartYear) : (c.coverDate || "").slice(0, 4);
+  if (yr){ $("fYear").value = yr; $("lkYear").value = yr; }
+  if (c.publisher) $("fPublisher").value = c.publisher;
+  if (c.issueTitle) $("fStory").value = c.issueTitle;
+  var p = parseBarcode($("bcInput").value, $("bcAddon").value);
+  var vparts = [];
+  if (c.editionName) vparts.push(c.editionName);
+  if (p.printing && p.printing !== "1") vparts.push(p.printing === "2" ? "2nd printing" : p.printing === "3" ? "3rd printing" : p.printing + "th printing");
+  if (vparts.length) $("fVariant").value = vparts.join(" · ");
+  if (c.coverUrl){
+    $("fCoverUrl").value = c.coverUrl; updateCoverPreview();
+    $("bcCover").src = c.coverUrl;
+    $("bcTitle").textContent = (c.seriesTitle || "") + (c.number ? " #" + c.number : "");
+    $("bcSub").textContent = [c.issueTitle, yr, c.publisher, c.editionName].filter(Boolean).join(" · ");
+    $("bcPreview").classList.remove("hidden");
+  } else {
+    $("bcPreview").classList.add("hidden");
+  }
+}
+function applyBarcode(rawMain, rawAddon){
+  var parts = splitBarcode(rawMain);
+  var main = parts.main;
+  var typedAddon = String(rawAddon == null ? "" : rawAddon).replace(/\D/g, "").slice(0, 5);
+  var addon = typedAddon || parts.addon;
+  if (!main){ setBcStatus("That doesn't look like a barcode yet — type the digits under the barcode.", "err"); return; }
+  $("bcInput").value = main; $("bcAddon").value = addon || "";
+  $("fBarcode").value = addon ? main + addon : main;
+  var p = parseBarcode(main, addon);
   if (p.issue){ $("fIssue").value = p.issue; $("lkIssue").value = p.issue; }
   if (p.publisher && !$("fPublisher").value) $("fPublisher").value = p.publisher;
-  var bits = [];
-  if (p.publisher) bits.push("Publisher prefix: " + p.publisher);
-  if (p.issue) bits.push("issue #" + p.issue + " (from the add-on code)");
-  $("bcResult").textContent = bits.length ? "Decoded — " + bits.join(" · ") + ". " + (cvKey ? "Now run the Search lookup with the series name to pull the exact cover." : "Add your Comic Vine key in Settings to pull the exact cover, or finish entering it manually.") : "Barcode saved to the form. The main UPC alone doesn't name the series — add the series name in Search to look up the cover, or finish manually.";
-  $("bcResult").className = "status-msg ok";
-  if (p.issue) setMethod("barcode");
+  $("bcPicker").innerHTML = ""; $("bcPreview").classList.add("hidden");
+  setBcStatus("Looking up barcode " + main + (addon ? " + " + addon : "") + "…", "");
+  $("bcDecodeBtn").disabled = true;
+  var url = "https://api.collection.id/v1/catalog/barcode?code=" + encodeURIComponent(main) + (addon ? "&addon=" + encodeURIComponent(addon) : "");
+  fetch(url, { headers: { "Accept": "application/json" } }).then(function(r){
+    return r.json().catch(function(){ return null; }).then(function(j){ return { ok: r.ok, status: r.status, body: j }; });
+  }).then(function(res){
+    $("bcDecodeBtn").disabled = false;
+    if (!res.ok){
+      var detail = res.body && (res.body.detail || (res.body.error && res.body.error.message));
+      if (res.status === 422) setBcStatus((detail || "Those digits don't pass the barcode's check digit.") + " Publisher and issue from the digits are filled in below where possible.", "err");
+      else setBcStatus("The barcode catalog didn't answer (HTTP " + res.status + "). Publisher and issue from the digits are filled in below where possible — or try again in a moment.", "err");
+      return;
+    }
+    var cands = (res.body && res.body.candidates) || [];
+    if (!cands.length){
+      setBcStatus("That barcode isn't in the catalog yet." + (p.issue ? " The digits say issue #" + p.issue + (p.publisher ? " from " + p.publisher : "") + " — add the series name on the Search tab to pull a cover, or finish entering it below." : " Add the series name on the Search tab to pull a cover, or finish entering it below."), "err");
+      return;
+    }
+    if (cands.length === 1 || (cands[0].score || 0) >= 0.9){
+      var c = cands[0];
+      applyBarcodeCandidate(c);
+      setBcStatus("Found it — " + (c.seriesTitle || "that comic") + (c.number ? " #" + c.number : "") + (c.seriesStartYear ? " (" + c.seriesStartYear + ")" : "") + ". Details" + (c.coverUrl ? " and cover" : "") + " are filled in below." + (!c.number && !addon ? " To pin down the exact issue, add the small 5-digit add-on code printed beside the barcode and look up again." : ""), "ok");
+      return;
+    }
+    setBcStatus("A few comics share that barcode — tap yours:", "");
+    window._izBcCandidates = cands;
+    $("bcPicker").innerHTML = cands.map(function(c, i){
+      return '<button class="run-opt" type="button" data-bcidx="' + i + '"><strong>' + esc(c.seriesTitle || "Unknown series") + (c.number ? " #" + esc(c.number) : "") + (c.seriesStartYear ? " — " + esc(c.seriesStartYear) : "") + '</strong><span>' + esc([c.publisher, c.editionName, c.issueTitle].filter(Boolean).join(" · ")) + "</span></button>";
+    }).join("");
+    $("bcPicker").querySelectorAll(".run-opt").forEach(function(b){ b.addEventListener("click", function(){
+      var c = (window._izBcCandidates || [])[parseInt(b.getAttribute("data-bcidx"), 10)]; if (!c) return;
+      applyBarcodeCandidate(c);
+      $("bcPicker").querySelectorAll(".run-opt").forEach(function(x){ x.classList.toggle("selected", x === b); });
+      setBcStatus("Filled in — " + (c.seriesTitle || "") + (c.number ? " #" + c.number : "") + ". Check the details below, then Save comic.", "ok");
+    }); });
+  }).catch(function(){
+    $("bcDecodeBtn").disabled = false;
+    setBcStatus("Couldn't reach the barcode catalog — check your connection and try again. Publisher and issue from the digits are filled in below where possible.", "err");
+  });
 }
-$("bcDecodeBtn").addEventListener("click", function(){ applyBarcode($("bcInput").value); });
-var scanStream = null, scanTimer = null;
+$("bcDecodeBtn").addEventListener("click", function(){ applyBarcode($("bcInput").value, $("bcAddon").value); });
+var scanStream = null, scanTimer = null, scanGraceTimer = null, scanMain = "", scanAddon = "";
 function stopScan(){
   if (scanTimer){ clearInterval(scanTimer); scanTimer = null; }
+  if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
   if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
   $("scanVideo").classList.add("hidden"); $("scanStopBtn").classList.add("hidden"); $("scanStartBtn").classList.remove("hidden");
 }
-$("scanStopBtn").addEventListener("click", stopScan);
+function finishScan(){
+  var main = scanMain, addon = scanAddon;
+  stopScan();
+  if (main){
+    var status = $("scanStatus");
+    status.textContent = "Scanned: " + main + (addon ? " + " + addon : "");
+    status.className = "status-msg ok";
+    applyBarcode(main, addon);
+  }
+}
+$("scanStopBtn").addEventListener("click", function(){
+  if (scanMain || scanAddon) finishScan();
+  else { stopScan(); $("scanStatus").textContent = ""; $("scanStatus").className = "status-msg"; }
+});
 $("scanStartBtn").addEventListener("click", function(){
   var status = $("scanStatus");
-  if (!("BarcodeDetector" in window)){ status.textContent = "This browser doesn't include a built-in barcode detector — type the barcode digits below instead; decoding works the same."; status.className = "status-msg err"; return; }
+  if (!("BarcodeDetector" in window)){ status.textContent = "This browser doesn't include a built-in barcode detector — type the barcode digits below instead; the lookup works the same."; status.className = "status-msg err"; return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ status.textContent = "Camera access isn't available here — type the barcode digits below instead."; status.className = "status-msg err"; return; }
   navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function(stream){
-    scanStream = stream;
+    scanStream = stream; scanMain = ""; scanAddon = ""; scanGraceTimer = null;
     var video = $("scanVideo"); video.srcObject = stream; video.classList.remove("hidden");
     $("scanStartBtn").classList.add("hidden"); $("scanStopBtn").classList.remove("hidden");
     status.textContent = "Point the camera at the comic's barcode…"; status.className = "status-msg ok";
@@ -787,7 +878,19 @@ $("scanStartBtn").addEventListener("click", function(){
     var detector = new window.BarcodeDetector({ formats: ["upc_a", "upc_e", "ean_13", "ean_8"] });
     scanTimer = setInterval(function(){
       detector.detect(video).then(function(codes){
-        if (codes && codes.length){ var val = codes[0].rawValue || ""; stopScan(); status.textContent = "Scanned: " + val; applyBarcode(val); }
+        if (!codes || !codes.length) return;
+        codes.forEach(function(cd){
+          var d = String(cd.rawValue || "").replace(/\D/g, "");
+          if (d.length === 5){ if (!scanAddon) scanAddon = d; }
+          else if (d.length >= 11 && !scanMain){ var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon; }
+        });
+        if (scanMain && scanAddon){ finishScan(); return; }
+        if (scanMain && !scanGraceTimer){
+          status.textContent = "Got the main barcode — now point at the small 5-digit code beside it, or wait a moment to look up without it…"; status.className = "status-msg ok";
+          scanGraceTimer = setTimeout(finishScan, 4000);
+        } else if (scanAddon && !scanMain){
+          status.textContent = "Got the add-on code — now point at the main barcode…"; status.className = "status-msg ok";
+        }
       }).catch(function(){});
     }, 450);
   }).catch(function(){ status.textContent = "Camera permission was denied — type the barcode digits below instead."; status.className = "status-msg err"; });
