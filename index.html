@@ -567,6 +567,8 @@ function openDetail(id){
   $("detailTitle").textContent = c.series + " #" + c.issue;
   $("detailSub").textContent = [c.story, c.variant].filter(Boolean).join(" — ");
   $("detailCoverWrap").innerHTML = c.cover ? '<img class="detail-cover" src="' + esc(c.cover) + '" alt="Cover of ' + esc(c.series) + ' #' + esc(c.issue) + '" />' : '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>';
+  var dimg = $("detailCoverWrap").querySelector("img");
+  if (dimg) dimg.addEventListener("error", function(){ $("detailCoverWrap").innerHTML = '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>'; });
   var rows = [["Series", c.series], ["Issue", "#" + c.issue], ["Variant", c.variant], ["Year", c.year], ["Publisher", c.publisher], ["Story", c.story], ["Condition", c.condition], ["Paid", c.price ? money(c.price) : ""], ["Est. value", c.value ? money(c.value) : ""], ["Storage box", c.box], ["Barcode", c.barcode], ["Notes", c.notes]];
   $("detailRows").innerHTML = rows.filter(function(r){ return r[1]; }).map(function(r){ return '<div class="drow"><span class="dk">' + esc(r[0]) + '</span><span>' + esc(r[1]) + "</span></div>"; }).join("");
   openOverlay("detailOverlay");
@@ -590,6 +592,7 @@ function updateCoverPreview(){
 }
 function openAdd(editId){
   editingId = editId || null; pendingDup = false;
+  if (typeof bcCoverSeq === "number") bcCoverSeq++;
   $("dupWarn").classList.remove("show");
   $("addTitle").textContent = editId ? "Edit comic" : "Add comic";
   $("deleteComicBtn").classList.toggle("hidden", !editId);
@@ -769,7 +772,69 @@ function parseBarcode(main, addon){
   return out;
 }
 function setBcStatus(msg, cls){ var s = $("bcResult"); s.textContent = msg; s.className = "status-msg " + (cls || ""); }
-function applyBarcodeCandidate(c){
+var bcCoverSeq = 0;
+function loadImageOk(url){
+  return new Promise(function(resolve){
+    if (!url){ resolve(false); return; }
+    var img = new Image(), done = false;
+    var timer = setTimeout(function(){ if (!done){ done = true; resolve(false); } }, 9000);
+    img.onload = function(){ if (!done){ done = true; clearTimeout(timer); resolve(img.naturalWidth > 0); } };
+    img.onerror = function(){ if (!done){ done = true; clearTimeout(timer); resolve(false); } };
+    img.src = url;
+  });
+}
+function coverUrlVariants(url){
+  var out = [String(url)];
+  var m = String(url).match(/^(.*\/)w\d+(\.(?:webp|jpe?g|png))(\?.*)?$/i);
+  if (m){ ["400", "200", "1200"].forEach(function(w){ var v = m[1] + "w" + w + m[2] + (m[3] || ""); if (out.indexOf(v) === -1) out.push(v); }); }
+  return out;
+}
+function cvCoverFor(series, issue, yearHint){
+  if (!cvKey || !series || !issue) return Promise.resolve("");
+  return cvFetch("/search/", { query: series, resources: "volume", limit: 10, field_list: "id,name,start_year,publisher,count_of_issues" })
+  .then(function(vols){
+    vols = (vols || []).filter(function(v){ return v && v.name; });
+    var qn = normName(series);
+    vols = vols.filter(function(v){ var vn = normName(v.name); return vn === qn || vn.indexOf(qn) === 0 || qn.indexOf(vn) === 0 || vn.indexOf(qn) !== -1; }).slice(0, 5);
+    vols.sort(function(a, b){
+      var ah = yearHint && parseInt(a.start_year, 10) === yearHint ? 0 : 1, bh = yearHint && parseInt(b.start_year, 10) === yearHint ? 0 : 1;
+      if (ah !== bh) return ah - bh;
+      var ae = normName(a.name) === qn ? 0 : 1, be = normName(b.name) === qn ? 0 : 1;
+      if (ae !== be) return ae - be;
+      return (b.count_of_issues || 0) - (a.count_of_issues || 0);
+    });
+    var found = "";
+    var chain = Promise.resolve();
+    vols.forEach(function(v){
+      chain = chain.then(function(){
+        if (found) return null;
+        return cvFetch("/issues/", { filter: "volume:" + v.id + ",issue_number:" + issue, limit: 5, field_list: "id,issue_number,image" })
+        .then(function(issues){ (issues || []).forEach(function(iss){ if (!found && iss.image){ var u = iss.image.original_url || iss.image.medium_url || iss.image.small_url || ""; if (u) found = u; } }); })
+        .catch(function(){});
+      });
+    });
+    return chain.then(function(){ return found; });
+  }).catch(function(){ return ""; });
+}
+function resolveBarcodeCover(c, yr, done){
+  var variants = c.coverUrl ? coverUrlVariants(c.coverUrl) : [];
+  var chain = Promise.resolve("");
+  variants.forEach(function(u){
+    chain = chain.then(function(good){
+      if (good) return good;
+      return loadImageOk(u).then(function(ok){ return ok ? u : ""; });
+    });
+  });
+  chain.then(function(good){
+    if (good){ done(good, "catalog"); return; }
+    var issue = c.number ? String(c.number) : $("fIssue").value.trim();
+    cvCoverFor(c.seriesTitle || $("fSeries").value.trim(), issue, parseInt(yr, 10) || null).then(function(cv){
+      if (!cv){ done("", ""); return; }
+      loadImageOk(cv).then(function(ok){ done(ok ? cv : "", ok ? "comicvine" : ""); });
+    });
+  });
+}
+function applyBarcodeCandidate(c, onCover){
   if (c.seriesTitle){ $("fSeries").value = c.seriesTitle; $("lkSeries").value = c.seriesTitle; }
   if (c.number){ $("fIssue").value = String(c.number); $("lkIssue").value = String(c.number); }
   var yr = c.seriesStartYear ? String(c.seriesStartYear) : (c.coverDate || "").slice(0, 4);
@@ -781,15 +846,19 @@ function applyBarcodeCandidate(c){
   if (c.editionName) vparts.push(c.editionName);
   if (p.printing && p.printing !== "1") vparts.push(p.printing === "2" ? "2nd printing" : p.printing === "3" ? "3rd printing" : p.printing + "th printing");
   if (vparts.length) $("fVariant").value = vparts.join(" · ");
-  if (c.coverUrl){
-    $("fCoverUrl").value = c.coverUrl; updateCoverPreview();
-    $("bcCover").src = c.coverUrl;
-    $("bcTitle").textContent = (c.seriesTitle || "") + (c.number ? " #" + c.number : "");
-    $("bcSub").textContent = [c.issueTitle, yr, c.publisher, c.editionName].filter(Boolean).join(" · ");
-    $("bcPreview").classList.remove("hidden");
-  } else {
-    $("bcPreview").classList.add("hidden");
-  }
+  var seq = ++bcCoverSeq;
+  $("bcPreview").classList.add("hidden");
+  resolveBarcodeCover(c, yr, function(url, source){
+    if (seq !== bcCoverSeq) return;
+    if (url){
+      $("fCoverUrl").value = url; updateCoverPreview();
+      $("bcCover").src = url;
+      $("bcTitle").textContent = (c.seriesTitle || "") + (c.number ? " #" + c.number : "");
+      $("bcSub").textContent = [c.issueTitle, yr, c.publisher, c.editionName].filter(Boolean).join(" · ");
+      $("bcPreview").classList.remove("hidden");
+    }
+    if (onCover) onCover({ ok: !!url, source: source, hadCatalogCover: !!c.coverUrl });
+  });
 }
 function applyBarcode(rawMain, rawAddon){
   var parts = splitBarcode(rawMain);
@@ -802,6 +871,7 @@ function applyBarcode(rawMain, rawAddon){
   var p = parseBarcode(main, addon);
   if (p.issue){ $("fIssue").value = p.issue; $("lkIssue").value = p.issue; }
   if (p.publisher && !$("fPublisher").value) $("fPublisher").value = p.publisher;
+  bcCoverSeq++;
   $("bcPicker").innerHTML = ""; $("bcPreview").classList.add("hidden");
   setBcStatus("Looking up barcode " + main + (addon ? " + " + addon : "") + "…", "");
   $("bcDecodeBtn").disabled = true;
@@ -823,8 +893,14 @@ function applyBarcode(rawMain, rawAddon){
     }
     if (cands.length === 1 || (cands[0].score || 0) >= 0.9){
       var c = cands[0];
-      applyBarcodeCandidate(c);
-      setBcStatus("Found it — " + (c.seriesTitle || "that comic") + (c.number ? " #" + c.number : "") + (c.seriesStartYear ? " (" + c.seriesStartYear + ")" : "") + ". Details" + (c.coverUrl ? " and cover" : "") + " are filled in below." + (!c.number && !addon ? " To pin down the exact issue, add the small 5-digit add-on code printed beside the barcode and look up again." : ""), "ok");
+      var base = "Found it — " + (c.seriesTitle || "that comic") + (c.number ? " #" + c.number : "") + (c.seriesStartYear ? " (" + c.seriesStartYear + ")" : "") + ". ";
+      var hint = (!c.number && !addon) ? " To pin down the exact issue, add the small 5-digit add-on code printed beside the barcode and look up again." : "";
+      applyBarcodeCandidate(c, function(res){
+        if (res.ok && res.source === "catalog") setBcStatus(base + "Details and cover are filled in below." + hint, "ok");
+        else if (res.ok) setBcStatus(base + "Details are filled in below. The catalog's cover image wouldn't load, so the cover was pulled from Comic Vine instead." + hint, "ok");
+        else setBcStatus(base + "Details are filled in below, but no working cover could be loaded" + (cvKey ? "." : " — if you add your free Comic Vine key in Settings, covers can also be pulled from there.") + " You can add a cover photo in the form below." + hint, "err");
+      });
+      setBcStatus(base + "Checking that the cover loads…", "ok");
       return;
     }
     setBcStatus("A few comics share that barcode — tap yours:", "");
@@ -834,9 +910,14 @@ function applyBarcode(rawMain, rawAddon){
     }).join("");
     $("bcPicker").querySelectorAll(".run-opt").forEach(function(b){ b.addEventListener("click", function(){
       var c = (window._izBcCandidates || [])[parseInt(b.getAttribute("data-bcidx"), 10)]; if (!c) return;
-      applyBarcodeCandidate(c);
+      applyBarcodeCandidate(c, function(res){
+        var msg = "Filled in — " + (c.seriesTitle || "") + (c.number ? " #" + c.number : "") + ". ";
+        if (res.ok && res.source === "catalog") setBcStatus(msg + "Cover loaded too — check the details below, then Save comic.", "ok");
+        else if (res.ok) setBcStatus(msg + "The catalog's cover image wouldn't load, so the cover was pulled from Comic Vine instead. Check the details below, then Save comic.", "ok");
+        else setBcStatus(msg + "No working cover could be loaded — you can add a cover photo in the form below, then Save comic.", "err");
+      });
       $("bcPicker").querySelectorAll(".run-opt").forEach(function(x){ x.classList.toggle("selected", x === b); });
-      setBcStatus("Filled in — " + (c.seriesTitle || "") + (c.number ? " #" + c.number : "") + ". Check the details below, then Save comic.", "ok");
+      setBcStatus("Checking that the cover loads…", "");
     }); });
   }).catch(function(){
     $("bcDecodeBtn").disabled = false;
