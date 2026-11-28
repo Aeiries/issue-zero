@@ -155,7 +155,18 @@
   .dup-warn.show{ display:block; }
   .sheet-actions{ display:flex; gap:9px; margin-top:18px; flex-wrap:wrap; }
   .sheet-actions .spacer{ flex:1; }
-  video.scan-video{ width:100%; border-radius:12px; background:#000; max-height:300px; }
+  video.scan-video{ width:100%; border-radius:12px; background:#000; max-height:300px; display:block; }
+  .scan-wrap{ position:relative; border-radius:12px; overflow:hidden; background:#000; }
+  .scan-wrap video.scan-video{ border-radius:0; }
+  .scan-guide{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; pointer-events:none; padding:10px; }
+  .scan-guide-box{ width:78%; height:42%; border:3px solid rgba(255,255,255,.92); border-radius:10px; box-shadow:0 0 0 999px rgba(0,0,0,.28); transition:width .25s ease; }
+  .scan-wrap.addon-mode .scan-guide-box{ width:36%; height:46%; border-color:var(--red); }
+  .scan-guide-label{ background:rgba(0,0,0,.72); color:#fff; font-size:.8rem; font-weight:700; padding:5px 10px; border-radius:999px; text-align:center; max-width:92%; }
+  .scan-formats{ font-size:.78rem; color:var(--muted); margin-top:6px; word-break:break-word; }
+  .scan-addon-step{ background:var(--surface); border:2px solid var(--red); border-radius:12px; padding:12px 13px; margin-top:10px; }
+  .scan-addon-step strong{ display:block; font-size:.95rem; }
+  .scan-addon-step p{ font-size:.88rem; color:var(--muted); margin-top:3px; }
+  .scan-addon-step .sheet-actions{ margin-top:10px; }
   .detail-cover{ width:170px; border-radius:10px; box-shadow:var(--shadow); display:block; }
   .detail-flex{ display:flex; gap:16px; flex-wrap:wrap; }
   .detail-rows{ flex:1 1 240px; }
@@ -306,12 +317,28 @@
     <!-- BARCODE PANEL -->
     <div id="panel-barcode" class="hidden">
       <div class="lookup-box">
-        <video class="scan-video hidden" id="scanVideo" playsinline muted></video>
+        <div class="scan-wrap hidden" id="scanWrap">
+          <video class="scan-video" id="scanVideo" playsinline muted></video>
+          <div class="scan-guide" aria-hidden="true">
+            <div class="scan-guide-box"></div>
+            <div class="scan-guide-label" id="scanGuideLabel">Center the main barcode in the box</div>
+          </div>
+        </div>
         <div class="sheet-actions" style="margin-top:0">
           <button class="btn red" type="button" id="scanStartBtn">📷 Scan with camera</button>
           <button class="btn hidden" type="button" id="scanStopBtn">Stop camera</button>
         </div>
         <p class="status-msg" id="scanStatus"></p>
+        <p class="scan-formats" id="scanFormatsNote" role="status"></p>
+        <div class="scan-addon-step hidden" id="scanAddonStep">
+          <strong>Main barcode captured — now center the small 5-digit add-on code next to it</strong>
+          <p id="scanCapturedMain"></p>
+          <p>Keep the camera open and move the narrow red box over just the small 5-digit code printed beside the main barcode. Issue Zero combines the two automatically.</p>
+          <p class="hidden" id="scanEan5Warn" style="color:var(--red);font-weight:600">This phone's built-in scanner doesn't read the add-on format — type the 5 digits below instead</p>
+          <div class="sheet-actions">
+            <button class="btn" type="button" id="scanSkipAddonBtn">Use without add-on</button>
+          </div>
+        </div>
         <div class="form-grid" style="margin-top:10px">
           <div class="span2m"><label class="flabel" for="bcInput">Or type the barcode</label><input class="field-input" id="bcInput" inputmode="numeric" placeholder="Digits under the main barcode" /></div>
           <div><label class="flabel" for="bcAddon">Add-on (5 digits)</label><input class="field-input" id="bcAddon" inputmode="numeric" placeholder="e.g. 00511" /></div>
@@ -323,7 +350,7 @@
           <img id="bcCover" alt="Cover found by barcode lookup" />
           <div><strong id="bcTitle"></strong><p class="kbd-note" id="bcSub"></p></div>
         </div>
-        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. If the catalog's cover won't load, it tries Metron next (needs your Metron login and relay in Settings). Camera scanning uses your browser's built-in barcode detector where available and reads the add-on too — just keep both codes in frame.</p>
+        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. If the catalog's cover won't load, it tries Metron next (needs your Metron login and relay in Settings). Camera scanning works in two steps: first the main barcode, then — with the camera still open — the small add-on code in the narrow guide. You can always type the add-on digits below instead, or use “Use without add-on.”</p>
       </div>
     </div>
 
@@ -1194,11 +1221,69 @@ function applyBarcode(rawMain, rawAddon){
 }
 $("bcDecodeBtn").addEventListener("click", function(){ applyBarcode($("bcInput").value, $("bcAddon").value); });
 var scanStream = null, scanTimer = null, scanGraceTimer = null, scanMain = "", scanAddon = "";
+var scanPhase = "main", scanFormatsList = null, scanEan5Supported = null;
+function scanRenderFormatsNote(){
+  var el = $("scanFormatsNote"); if (!el) return;
+  if (!("BarcodeDetector" in window)){ el.textContent = "Scanner: no built-in barcode detector in this browser — type the digits below instead."; return; }
+  if (scanFormatsList && scanFormatsList.length){
+    el.textContent = "Scanner formats on this phone: " + scanFormatsList.join(", ") + (scanEan5Supported === false ? " — ean_5 (the add-on format) is NOT in this list." : ".");
+  } else if (scanFormatsList){
+    el.textContent = "Scanner: built-in scanner — this browser didn't report a format list.";
+  } else {
+    el.textContent = "Scanner: built-in scanner — checking which formats this phone reports…";
+  }
+}
+function scanResolveFormats(){
+  var wanted = ["upc_a", "upc_e", "ean_13", "ean_8", "ean_5"];
+  if (!("BarcodeDetector" in window)) return Promise.resolve(wanted);
+  if (typeof window.BarcodeDetector.getSupportedFormats !== "function"){
+    scanFormatsList = []; scanEan5Supported = null; scanRenderFormatsNote();
+    return Promise.resolve(wanted);
+  }
+  return window.BarcodeDetector.getSupportedFormats().then(function(supported){
+    scanFormatsList = (supported || []).map(function(x){ return String(x); });
+    scanEan5Supported = scanFormatsList.indexOf("ean_5") !== -1;
+    scanRenderFormatsNote();
+    var f = wanted.filter(function(x){ return scanFormatsList.indexOf(x) !== -1; });
+    return f.length ? f : wanted;
+  }).catch(function(){
+    scanFormatsList = []; scanEan5Supported = null; scanRenderFormatsNote();
+    return wanted;
+  });
+}
+function enterAddonStep(){
+  if (scanPhase === "addon") return;
+  scanPhase = "addon";
+  if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
+  var wrap = $("scanWrap"); if (wrap) wrap.classList.add("addon-mode");
+  var label = $("scanGuideLabel"); if (label) label.textContent = "Center the small 5-digit add-on in the narrow box";
+  var step = $("scanAddonStep"); if (step) step.classList.remove("hidden");
+  var cap = $("scanCapturedMain"); if (cap) cap.textContent = scanMain ? ("Main barcode: " + scanMain + " ✓ — the camera stays open for the add-on.") : "";
+  /* Pre-fill the typed fields with the captured main code, so typing the
+     add-on below and tapping “Look up barcode” combines the pair too. */
+  if (scanMain) $("bcInput").value = scanMain;
+  var status = $("scanStatus");
+  if (scanEan5Supported === false){
+    var warn = $("scanEan5Warn"); if (warn) warn.classList.remove("hidden");
+    status.textContent = "This phone's built-in scanner doesn't read the add-on format — type the 5 digits below instead";
+    status.className = "status-msg err";
+    var fld = $("bcAddon");
+    if (fld){ setTimeout(function(){ try{ fld.focus({ preventScroll: false }); }catch(e){ try{ fld.focus(); }catch(e2){} } }, 60); }
+  } else {
+    status.textContent = "Main barcode captured — now center the small 5-digit add-on code next to it";
+    status.className = "status-msg ok";
+  }
+}
 function stopScan(){
   if (scanTimer){ clearInterval(scanTimer); scanTimer = null; }
   if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
   if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
-  $("scanVideo").classList.add("hidden"); $("scanStopBtn").classList.add("hidden"); $("scanStartBtn").classList.remove("hidden");
+  scanPhase = "main";
+  var wrap = $("scanWrap"); if (wrap){ wrap.classList.add("hidden"); wrap.classList.remove("addon-mode"); }
+  var step = $("scanAddonStep"); if (step) step.classList.add("hidden");
+  var warn = $("scanEan5Warn"); if (warn && scanEan5Supported !== false) warn.classList.add("hidden");
+  var label = $("scanGuideLabel"); if (label) label.textContent = "Center the main barcode in the box";
+  $("scanStopBtn").classList.add("hidden"); $("scanStartBtn").classList.remove("hidden");
 }
 function finishScan(){
   var main = scanMain, addon = scanAddon;
@@ -1208,52 +1293,84 @@ function finishScan(){
     status.textContent = "Scanned: " + main + (addon ? " + " + addon : "");
     status.className = "status-msg ok";
     applyBarcode(main, addon);
+  } else if (addon){
+    $("bcAddon").value = addon;
+    var st2 = $("scanStatus");
+    st2.textContent = "Got the add-on code (" + addon + ") — now scan or type the main barcode.";
+    st2.className = "status-msg ok";
   }
 }
 $("scanStopBtn").addEventListener("click", function(){
-  if (scanMain || scanAddon) finishScan();
+  if (scanMain) finishScan();
   else { stopScan(); $("scanStatus").textContent = ""; $("scanStatus").className = "status-msg"; }
 });
+var skipBtn = $("scanSkipAddonBtn");
+if (skipBtn) skipBtn.addEventListener("click", function(){ finishScan(); });
 $("scanStartBtn").addEventListener("click", function(){
   var status = $("scanStatus");
-  if (!("BarcodeDetector" in window)){ status.textContent = "This browser doesn't include a built-in barcode detector — type the barcode digits below instead; the lookup works the same."; status.className = "status-msg err"; return; }
+  scanRenderFormatsNote();
+  if (!("BarcodeDetector" in window)){ status.textContent = "This browser doesn't include a built-in barcode detector — type the barcode digits below instead; the lookup works the same."; status.className = "status-msg err"; scanRenderFormatsNote(); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ status.textContent = "Camera access isn't available here — type the barcode digits below instead."; status.className = "status-msg err"; return; }
   navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function(stream){
-    scanStream = stream; scanMain = ""; scanAddon = ""; scanGraceTimer = null;
-    var video = $("scanVideo"); video.srcObject = stream; video.classList.remove("hidden");
+    scanStream = stream; scanMain = ""; scanAddon = ""; scanGraceTimer = null; scanPhase = "main";
+    var video = $("scanVideo"); video.srcObject = stream;
+    var wrap = $("scanWrap"); if (wrap){ wrap.classList.remove("hidden"); wrap.classList.remove("addon-mode"); }
+    var step0 = $("scanAddonStep"); if (step0) step0.classList.add("hidden");
+    var warn0 = $("scanEan5Warn"); if (warn0) warn0.classList.add("hidden");
+    var label0 = $("scanGuideLabel"); if (label0) label0.textContent = "Center the main barcode in the box";
     $("scanStartBtn").classList.add("hidden"); $("scanStopBtn").classList.remove("hidden");
-    status.textContent = "Point the camera at the comic's barcode — frame the main code and the small 5-digit code beside it together…"; status.className = "status-msg ok";
+    status.textContent = "Step 1 of 2 — point the camera at the main barcode…"; status.className = "status-msg ok";
     video.play();
     /* The add-on is an EAN-5 supplemental, a separate barcode printed beside
        the UPC — it has to be requested explicitly or the detector never
-       reports it. Filter the wanted formats through getSupportedFormats()
-       where the browser offers it, since some reject unknown formats. */
-    var wanted = ["upc_a", "upc_e", "ean_13", "ean_8", "ean_5"];
-    var formatsReady = (typeof window.BarcodeDetector.getSupportedFormats === "function")
-      ? window.BarcodeDetector.getSupportedFormats().then(function(supported){
-          var f = wanted.filter(function(x){ return supported.indexOf(x) !== -1; });
-          return f.length ? f : wanted;
-        }).catch(function(){ return wanted; })
-      : Promise.resolve(wanted);
-    formatsReady.then(function(formats){
+       reports it. Formats come from getSupportedFormats() so the scanner
+       screen can honestly show what this phone supports. */
+    scanResolveFormats().then(function(formats){
       if (!scanStream) return; /* scan was stopped while formats resolved */
-      var detector = new window.BarcodeDetector({ formats: formats });
+      var detector;
+      try{ detector = new window.BarcodeDetector({ formats: formats }); }
+      catch(e){ detector = new window.BarcodeDetector(); }
       scanTimer = setInterval(function(){
         detector.detect(video).then(function(codes){
           if (!codes || !codes.length) return;
-          /* One frame can carry both barcodes: collect every detection in
-             the session and combine a 12-digit UPC with a 5-digit EAN-5
-             whenever each has been seen. */
+          /* Session combining: every detection in the session is collected,
+             so a main UPC seen in one frame and an EAN-5 seen in a later
+             frame still combine into one lookup. */
           codes.forEach(function(cd){
+            var fmt = String(cd.format || "").toLowerCase().replace(/-/g, "_");
             var d = String(cd.rawValue || "").replace(/\D/g, "");
-            if (d.length === 5){ if (!scanAddon) scanAddon = d; }
-            else if (d.length >= 11 && !scanMain){ var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon; }
+            if (!d) return;
+            var isEan5 = (fmt === "ean_5");
+            if (isEan5 || d.length === 5){
+              if (!scanAddon) scanAddon = isEan5 ? ("00000" + d).slice(-5) : d;
+              return;
+            }
+            if (d.length >= 17){
+              /* Combined read: main + add-on in one rawValue. */
+              var spc = splitBarcode(d);
+              if (!scanMain) scanMain = spc.main;
+              if (spc.addon && !scanAddon && (scanPhase !== "addon" || d.indexOf(scanMain) === 0 || spc.main === scanMain)) scanAddon = spc.addon;
+              if (!scanAddon && scanMain && d.indexOf(scanMain) === 0) scanAddon = d.slice(-5);
+              return;
+            }
+            if (d.length >= 11){
+              if (!scanMain){
+                var sp = splitBarcode(d); scanMain = sp.main; if (sp.addon && !scanAddon) scanAddon = sp.addon;
+              } else if (scanPhase === "addon" && d !== scanMain){
+                /* Add-on step: another UPC-length read whose digits differ
+                   from the captured main — on many phones this is the
+                   combined main+add-on read arriving second. Take its
+                   add-on part; a plain different UPC with no extra digits
+                   is ignored so a neighbouring comic can't corrupt it. */
+                var sp3 = splitBarcode(d);
+                if (sp3.addon && !scanAddon) scanAddon = sp3.addon;
+                else if (d.indexOf(scanMain) === 0 && d.length > scanMain.length && !scanAddon) scanAddon = d.slice(-5);
+              }
+            }
           });
           if (scanMain && scanAddon){ finishScan(); return; }
-          if (scanMain && !scanGraceTimer){
-            status.textContent = "Got the main barcode — keep the small 5-digit code beside it in frame a moment longer, or wait to look up without it…"; status.className = "status-msg ok";
-            scanGraceTimer = setTimeout(finishScan, 6000);
-          } else if (scanAddon && !scanMain){
+          if (scanMain && scanPhase === "main"){ enterAddonStep(); return; }
+          if (scanAddon && !scanMain && scanPhase === "main"){
             status.textContent = "Got the add-on code — now point at the main barcode…"; status.className = "status-msg ok";
           }
         }).catch(function(){});
@@ -1261,6 +1378,9 @@ $("scanStartBtn").addEventListener("click", function(){
     });
   }).catch(function(){ status.textContent = "Camera permission was denied — type the barcode digits below instead."; status.className = "status-msg err"; });
 });
+/* Show the format diagnostics as soon as the page loads, not only mid-scan. */
+scanRenderFormatsNote();
+if ("BarcodeDetector" in window) scanResolveFormats();
 
 /* ---------- fetch missing covers ----------
    Walks the saved comics that have no cover, ONE at a time with a polite
