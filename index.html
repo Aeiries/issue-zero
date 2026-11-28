@@ -165,6 +165,9 @@
   a{ color:var(--red); }
   .toast{ position:fixed; left:50%; transform:translateX(-50%); bottom:calc(86px + env(safe-area-inset-bottom)); background:var(--ink); color:var(--bg); padding:10px 18px; border-radius:999px; font-weight:600; font-size:.9rem; z-index:120; display:none; box-shadow:var(--shadow); max-width:92vw; text-align:center; }
   .toast.show{ display:block; }
+  .cover-tools{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:11px 14px; margin:10px 0 4px; }
+  .cover-tools .ct-text{ font-size:.9rem; color:var(--muted); flex:1 1 220px; }
+  .cover-tools .ct-text strong{ color:var(--ink); }
   .hidden{ display:none !important; }
 </style>
 </head>
@@ -215,6 +218,12 @@
         <option value="added-desc">Recently added</option>
         <option value="value-desc">Value — high to low</option>
       </select>
+    </div>
+    <div class="cover-tools hidden" id="coverTools">
+      <span class="ct-text" id="missingCoverText"></span>
+      <button class="btn small" type="button" id="fetchCoversBtn">Fetch missing covers</button>
+      <button class="btn small danger hidden" type="button" id="stopFetchCoversBtn">Stop</button>
+      <span class="ct-text" id="fetchCoversStatus" role="status" style="flex-basis:100%"></span>
     </div>
     <div id="gallery"></div>
     <div class="empty" id="emptyState">
@@ -282,7 +291,7 @@
           <div><label class="flabel" for="lkYear">Year hint</label><input class="field-input" id="lkYear" inputmode="numeric" placeholder="e.g. 2023" /></div>
         </div>
         <div class="sheet-actions" style="margin-top:12px">
-          <button class="btn red" type="button" id="lookupBtn">Look up on Comic Vine</button>
+          <button class="btn red" type="button" id="lookupBtn">Look up cover &amp; details</button>
         </div>
         <p class="status-msg" id="lookupStatus"></p>
         <div class="run-picker" id="runPicker"></div>
@@ -290,7 +299,7 @@
           <img id="lookupCover" alt="Cover found by lookup" />
           <div><strong id="lookupTitle"></strong><p class="kbd-note" id="lookupSub"></p></div>
         </div>
-        <p class="kbd-note" id="noKeyNote">Lookups need your own free Comic Vine API key — add it in <button class="btn small" type="button" id="openSettingsFromAdd" style="vertical-align:middle">Settings</button> Manual entry and the barcode lookup work without one.</p>
+        <p class="kbd-note" id="noKeyNote">Lookups need your own free Comic Vine API key or a free Metron login — add either in <button class="btn small" type="button" id="openSettingsFromAdd" style="vertical-align:middle">Settings</button> Manual entry and the barcode catalog lookup work without one. If a comic is already in your collection with a cover, Issue Zero reuses that cover instead of spending a lookup.</p>
       </div>
     </div>
 
@@ -314,7 +323,7 @@
           <img id="bcCover" alt="Cover found by barcode lookup" />
           <div><strong id="bcTitle"></strong><p class="kbd-note" id="bcSub"></p></div>
         </div>
-        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. Camera scanning uses your browser's built-in barcode detector where available and reads the add-on too — just keep both codes in frame.</p>
+        <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. If the catalog's cover won't load, it tries Metron next, then Comic Vine (each needs its free login in Settings). Camera scanning uses your browser's built-in barcode detector where available and reads the add-on too — just keep both codes in frame.</p>
       </div>
     </div>
 
@@ -401,15 +410,34 @@
     </div>
     <p class="status-msg" id="cvStatus"></p>
     <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
+    <h3 style="font-size:1rem;margin-bottom:6px">Metron (backup cover source)</h3>
+    <p style="font-size:.92rem;color:var(--muted)">Metron (metron.cloud) is a second, independent comic database with its own covers and its own limits. When the barcode catalog's cover won't load — or Comic Vine is rate-limited — Issue Zero asks Metron before giving up. Cover order is: barcode catalog → Metron → Comic Vine.</p>
+    <ol style="font-size:.92rem;color:var(--muted);padding-left:20px;margin:10px 0">
+      <li>Create a free account at <a href="https://metron.cloud/accounts/signup/" target="_blank" rel="noopener">metron.cloud</a>.</li>
+      <li>Enter your Metron username and password below. They're stored only in this browser and sent only to Metron over HTTPS.</li>
+      <li>Using a Metron API token instead? Leave the username blank and paste the token as the password.</li>
+    </ol>
+    <label class="flabel" for="metronUserInput">Metron username</label>
+    <input class="field-input" id="metronUserInput" placeholder="Your metron.cloud username" autocomplete="username" spellcheck="false" />
+    <label class="flabel" for="metronPassInput" style="margin-top:10px">Metron password (or API token)</label>
+    <input class="field-input" id="metronPassInput" type="password" placeholder="Your Metron password" autocomplete="current-password" spellcheck="false" />
+    <div class="sheet-actions">
+      <button class="btn" type="button" id="metronTestBtn">Test login</button>
+      <button class="btn red" type="button" id="metronSaveBtn">Save Metron login</button>
+    </div>
+    <p class="status-msg" id="metronStatus"></p>
+    <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
     <h3 style="font-size:1rem;margin-bottom:6px">Install Issue Zero</h3>
     <p style="font-size:.92rem;color:var(--muted)">On Android/Chrome, use the <strong>Install app</strong> button in the header or the browser menu's “Install app / Add to Home screen.” On iPhone/iPad, tap Share, then “Add to Home Screen.” The 1Z icon comes from the app itself.</p>
     <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
     <h3 style="font-size:1rem;margin-bottom:6px">Your data</h3>
     <p style="font-size:.92rem;color:var(--muted)">Your collection and wishlist are saved in this browser's storage on this device — no account, no server, nothing shared. Export a CSV regularly as a backup; clearing browser data erases the collection here.</p>
     <div class="sheet-actions">
+      <button class="btn" type="button" id="settingsFetchCoversBtn">Fetch missing covers</button>
       <button class="btn" type="button" id="settingsExportBtn">↓ Export CSV</button>
       <button class="btn danger" type="button" id="wipeBtn">Erase everything on this device</button>
     </div>
+    <p class="status-msg" id="settingsFetchStatus"></p>
     <p class="status-msg" id="wipeStatus"></p>
   </div>
 </div>
@@ -423,6 +451,10 @@ function save(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }c
 var comics = load("iz_comics", []);
 var wishlist = load("iz_wishlist", []);
 var cvKey = ""; try{ cvKey = localStorage.getItem("iz_cvkey") || ""; }catch(e){}
+var metronUser = "", metronPass = "";
+try{ metronUser = localStorage.getItem("iz_metron_user") || ""; metronPass = localStorage.getItem("iz_metron_pass") || ""; }catch(e){}
+function hasMetron(){ return !!(metronUser && metronPass) || !!metronPass; }
+function hasAnyLookup(){ return !!cvKey || hasMetron(); }
 var currentView = "collection";
 var editingId = null, detailId = null, pendingDup = false;
 var deferredInstall = null;
@@ -435,6 +467,21 @@ function normName(s){ return String(s||"").toLowerCase().replace(/[^a-z0-9 ]+/g,
 function $(id){ return document.getElementById(id); }
 var toastTimer = null;
 function toast(msg){ var t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 3200); }
+
+/* ---------- on-device cover cache ----------
+   Covers already saved in the collection are reused for repeat lookups of
+   the same series + issue, so a lookup never spends Comic Vine or Metron
+   quota on a cover this device already has. The map is rebuilt from the
+   saved comics and updated whenever a new cover lands. */
+var coverCache = {};
+function coverCacheKey(series, issue){ return normName(series) + "|" + String(issue == null ? "" : issue).trim().toLowerCase(); }
+function rebuildCoverCache(){
+  coverCache = {};
+  comics.forEach(function(c){ if (c.cover) coverCache[coverCacheKey(c.series, c.issue)] = c.cover; });
+}
+function cacheCover(series, issue, url){ if (url) coverCache[coverCacheKey(series, issue)] = url; }
+function cachedCoverFor(series, issue){ return coverCache[coverCacheKey(series, issue)] || ""; }
+rebuildCoverCache();
 
 /* ---------- theme ---------- */
 function applyTheme(t){
@@ -470,6 +517,11 @@ function renderStats(){
   var parts = Object.keys(byPub).sort(function(a,b){ return byPub[b]-byPub[a]; }).map(function(p){ return p + ": " + byPub[p]; });
   $("pubLine").textContent = parts.join("  ·  ");
   $("wishTab").textContent = "Wishlist (" + wishlist.length + ")";
+  var missingCovers = comics.filter(function(c){ return !c.cover; }).length;
+  $("coverTools").classList.toggle("hidden", comics.length === 0);
+  $("missingCoverText").innerHTML = missingCovers ? "<strong>" + missingCovers + (missingCovers === 1 ? " comic is" : " comics are") + " missing a cover.</strong> Fetch them one at a time — catalog, then Metron, then Comic Vine — reusing covers already in your collection first." : "Every comic in your collection has a cover.";
+  $("fetchCoversBtn").disabled = missingCovers === 0 || fetchCoversRunning;
+  $("fetchCoversBtn").style.opacity = (missingCovers === 0 || fetchCoversRunning) ? ".55" : "1";
   var pubSel = $("pubFilter"); var cur = pubSel.value;
   pubSel.innerHTML = '<option value="">All publishers</option>' + Object.keys(byPub).sort().map(function(p){ return '<option value="' + esc(p) + '">' + esc(p) + "</option>"; }).join("");
   pubSel.value = cur;
@@ -547,7 +599,7 @@ function renderWish(){
     toast("Nice find — fill in your copy's details and save.");
   }); });
 }
-function renderAll(){ renderStats(); renderGallery(); renderRuns(); renderWish(); }
+function renderAll(){ rebuildCoverCache(); renderStats(); renderGallery(); renderRuns(); renderWish(); }
 
 /* ---------- views ---------- */
 document.querySelectorAll(".tab").forEach(function(t){ t.addEventListener("click", function(){
@@ -600,8 +652,8 @@ function openAdd(editId){
   $("fCondition").value = ""; $("fCoverUrl").value = ""; $("fVolumeId").value = ""; $("fCoverFile").value = "";
   $("lookupStatus").textContent = ""; $("lookupStatus").className = "status-msg"; $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
   $("scanStatus").textContent = ""; $("bcResult").textContent = ""; $("bcResult").className = "status-msg"; $("bcPicker").innerHTML = ""; $("bcPreview").classList.add("hidden");
-  $("noKeyNote").style.display = cvKey ? "none" : "block";
-  $("lookupBtn").disabled = !cvKey; $("lookupBtn").style.opacity = cvKey ? "1" : ".55";
+  $("noKeyNote").style.display = hasAnyLookup() ? "none" : "block";
+  $("lookupBtn").disabled = !hasAnyLookup(); $("lookupBtn").style.opacity = hasAnyLookup() ? "1" : ".55";
   if (editId){
     var c = comics.filter(function(x){ return x.id === editId; })[0]; if (!c) return;
     $("fId").value = c.id; $("fSeries").value = c.series || ""; $("fIssue").value = c.issue || ""; $("fVariant").value = c.variant || ""; $("fYear").value = c.year || ""; $("fPublisher").value = c.publisher || ""; $("fStory").value = c.story || ""; $("fCondition").value = c.condition || ""; $("fBox").value = c.box || ""; $("fPrice").value = c.price || ""; $("fValue").value = c.value || ""; $("fBarcode").value = c.barcode || ""; $("fNotes").value = c.notes || ""; $("fCoverUrl").value = c.cover && c.cover.indexOf("data:") !== 0 ? c.cover : ""; $("fVolumeId").value = c.volumeId || "";
@@ -696,6 +748,7 @@ function applyMatch(m){
   $("fStory").value = iss.name || "";
   var img = iss.image ? (iss.image.original_url || iss.image.medium_url || iss.image.small_url || "") : "";
   $("fCoverUrl").value = img; $("fVolumeId").value = vol.id ? String(vol.id) : "";
+  if (img) cacheCover(vol.name, iss.issue_number, img);
   updateCoverPreview();
   $("lookupCover").src = img; $("lookupTitle").textContent = (vol.name || "") + " #" + (iss.issue_number || "");
   $("lookupSub").textContent = [iss.name, yr, vol.publisher ? vol.publisher.name : ""].filter(Boolean).join(" · ");
@@ -738,35 +791,274 @@ function cvPickMatch(matches, yearHint){
   var hinted = yearHint ? matches.filter(function(m){ return parseInt(m.volume.start_year,10) === yearHint; })[0] : null;
   return hinted || matches[0];
 }
+
+/* ---------- Metron (backup source) ----------
+   Metron (metron.cloud) is a separate comic database with its own covers
+   and limits (20 requests/minute, 5,000/day). Auth is HTTP Basic with the
+   account's username + password, or an API token sent as "Token <token>"
+   when the username is left blank. Issue list payloads are DRF-paginated
+   ({count, next, previous, results:[...]}); each issue carries `number`,
+   `image` (cover URL), `cover_date`, and a nested `series`
+   ({id, name, volume, year_began}). If the browser can't reach Metron at
+   all (network or CORS), callers degrade to the next source and say so in
+   plain words rather than failing the whole lookup. */
+var METRON_RATE_LIMIT_MSG = "Metron is limiting lookups right now — try again in a bit.";
+function metronAuthValue(){
+  if (metronUser && metronPass){ try{ return "Basic " + btoa(unescape(encodeURIComponent(metronUser + ":" + metronPass))); }catch(e){ return "Basic " + btoa(metronUser + ":" + metronPass); } }
+  if (metronPass) return "Token " + metronPass;
+  return "";
+}
+function metronFetch(path){
+  var auth = metronAuthValue();
+  if (!auth){ var e0 = new Error("No Metron login saved."); e0.noCreds = true; return Promise.reject(e0); }
+  return fetch("https://metron.cloud" + path, { headers: { "Authorization": auth, "Accept": "application/json" } }).then(function(r){
+    if (r.status === 429){ var e = new Error("Metron rate limit"); e.rateLimited = true; throw e; }
+    if (r.status === 401 || r.status === 403){ var e2 = new Error("Metron didn't accept that login (HTTP " + r.status + ")."); e2.authError = true; throw e2; }
+    if (!r.ok){ var e3 = new Error("Metron returned HTTP " + r.status); throw e3; }
+    return r.json();
+  }, function(){ var e4 = new Error("Metron couldn't be reached from this browser."); e4.unreachable = true; throw e4; });
+}
+function metronIssueParts(it){
+  var series = (it && it.series) || {};
+  return {
+    id: it.id,
+    seriesName: series.name || "",
+    number: it.number != null ? String(it.number) : "",
+    image: it.image || "",
+    yearBegan: series.year_began ? parseInt(series.year_began, 10) : null,
+    coverYear: String(it.cover_date || it.store_date || "").slice(0, 4) ? parseInt(String(it.cover_date || it.store_date || "").slice(0, 4), 10) : null,
+    upc: it.upc ? String(it.upc).replace(/\D/g, "") : ""
+  };
+}
+/* Search Metron for one issue and return the best verified match whose
+   cover image actually loads. Verification mirrors the Comic Vine ranking:
+   normalized series-name match, exact issue number, year closeness. */
+function metronFind(series, issue, yearHint, barcode){
+  if (!hasMetron()) return Promise.resolve({ match: null, skipped: true });
+  var digits = String(barcode || "").replace(/\D/g, "");
+  var queries = [];
+  if (digits.length >= 12) queries.push("upc=" + encodeURIComponent(digits));
+  queries.push("series_name=" + encodeURIComponent(series) + "&number=" + encodeURIComponent(String(issue)));
+  var flags = {}, all = [], chain = Promise.resolve();
+  queries.forEach(function(q){
+    chain = chain.then(function(){
+      return metronFetch("/api/issue/?" + q).then(function(j){
+        (j.results || []).forEach(function(it){ all.push(it); });
+      }).catch(function(err){
+        if (err && err.rateLimited) flags.rateLimited = true;
+        else if (err && err.authError) flags.authError = true;
+        else if (err && err.unreachable) flags.unreachable = true;
+        else flags.error = true;
+      });
+    });
+  });
+  return chain.then(function(){
+    var want = String(issue).trim().toLowerCase().replace(/^0+(?=\d)/, "");
+    var qn = normName(series);
+    var seen = {}, uniq = [];
+    all.map(metronIssueParts).forEach(function(p){ if (p.seriesName && p.image && !seen[p.id]){ seen[p.id] = 1; uniq.push(p); } });
+    var verified = uniq.filter(function(p){
+      if (digits.length >= 12 && p.upc && p.upc === digits) return true;
+      var pn = String(p.number).trim().toLowerCase().replace(/^0+(?=\d)/, "");
+      if (pn !== want) return false;
+      var vn = normName(p.seriesName);
+      return vn === qn || vn.indexOf(qn) !== -1 || qn.indexOf(vn) !== -1;
+    });
+    if (!verified.length && digits.length >= 12) verified = uniq.filter(function(p){ return p.upc && p.upc === digits; });
+    verified.sort(function(a, b){
+      var ae = normName(a.seriesName) === qn ? 0 : 1, be = normName(b.seriesName) === qn ? 0 : 1;
+      if (ae !== be) return ae - be;
+      if (yearHint){
+        var ad = Math.min(a.yearBegan ? Math.abs(a.yearBegan - yearHint) : 999, a.coverYear ? Math.abs(a.coverYear - yearHint) : 999);
+        var bd = Math.min(b.yearBegan ? Math.abs(b.yearBegan - yearHint) : 999, b.coverYear ? Math.abs(b.coverYear - yearHint) : 999);
+        if (ad !== bd) return ad - bd;
+      }
+      return 0;
+    });
+    var loadChain = Promise.resolve(null);
+    verified.slice(0, 5).forEach(function(p){
+      loadChain = loadChain.then(function(found){
+        if (found) return found;
+        return loadImageOk(p.image).then(function(ok){ return ok ? { url: p.image, seriesName: p.seriesName, number: p.number, year: p.coverYear || p.yearBegan || "", yearBegan: p.yearBegan, metronId: p.id } : null; });
+      });
+    });
+    return loadChain.then(function(match){
+      return { match: match, rateLimited: !!flags.rateLimited, authError: !!flags.authError, unreachable: !!flags.unreachable, hadResults: uniq.length > 0 };
+    });
+  });
+}
+function metronIssueDetail(id){
+  return metronFetch("/api/issue/" + id + "/").then(function(d){
+    if (!d || !d.id) return null;
+    var story = "";
+    if (Array.isArray(d.name)) story = d.name.filter(Boolean).join("; ");
+    else if (typeof d.name === "string") story = d.name;
+    return { publisher: (d.publisher && d.publisher.name) || "", story: story, year: String(d.cover_date || d.store_date || "").slice(0, 4) };
+  }).catch(function(){ return null; });
+}
+/* Apply a Metron match to the add/edit form the way applyMatch does for
+   Comic Vine, then enrich publisher/story from the detail endpoint. */
+function applyMetronMatch(m, note){
+  $("fSeries").value = m.seriesName || $("fSeries").value;
+  $("lkSeries").value = m.seriesName || "";
+  $("fIssue").value = m.number || $("fIssue").value;
+  $("lkIssue").value = m.number || "";
+  if (m.year){ $("fYear").value = String(m.year); $("lkYear").value = String(m.year); }
+  $("fCoverUrl").value = m.url || ""; $("fVolumeId").value = "";
+  if (m.url) cacheCover(m.seriesName, m.number, m.url);
+  updateCoverPreview();
+  $("lookupCover").src = m.url || ""; $("lookupTitle").textContent = (m.seriesName || "") + " #" + (m.number || "");
+  $("lookupSub").textContent = ["Cover from Metron", m.year].filter(Boolean).join(" · ");
+  $("lookupPreview").classList.toggle("hidden", !m.url);
+  setLookupStatus(note || ("Found it on Metron — " + m.seriesName + " #" + m.number + ". Details and cover are filled in below."));
+  if (m.metronId) metronIssueDetail(m.metronId).then(function(d){
+    if (!d) return;
+    if (d.publisher && !$("fPublisher").value) $("fPublisher").value = d.publisher;
+    if (d.story && !$("fStory").value) $("fStory").value = d.story;
+    if (d.year && !$("fYear").value) $("fYear").value = d.year;
+    $("lookupSub").textContent = ["Cover from Metron", d.story, d.year].filter(Boolean).join(" · ");
+  });
+}
+/* Barcode-catalog cover for an arbitrary saved barcode (used by the
+   fetch-missing-covers walk; the Barcode tab itself identifies through
+   the same catalog in applyBarcode). */
+function catalogCoverForBarcode(barcode){
+  var parts = splitBarcode(barcode);
+  if (!parts.main) return Promise.resolve(null);
+  var url = "https://api.collection.id/v1/catalog/barcode?code=" + encodeURIComponent(parts.main) + (parts.addon ? "&addon=" + encodeURIComponent(parts.addon) : "");
+  return fetch(url, { headers: { "Accept": "application/json" } }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+    var cands = (j && j.candidates) || [];
+    if (!cands.length || !cands[0].coverUrl) return null;
+    var variants = coverUrlVariants(cands[0].coverUrl);
+    var chain = Promise.resolve("");
+    variants.forEach(function(u){ chain = chain.then(function(good){ if (good) return good; return loadImageOk(u).then(function(ok){ return ok ? u : ""; }); }); });
+    return chain.then(function(good){ return good ? { url: good, candidate: cands[0] } : null; });
+  }).catch(function(){ return null; });
+}
+/* One cover, every source, in order: collection cache → barcode catalog →
+   Metron → Comic Vine. Every candidate image is load-tested before it is
+   returned, and rate limiting is reported (not hidden) so batch callers
+   can stop politely. */
+function resolveCoverChain(opts){
+  var series = opts.series, issue = opts.issue;
+  var yearHint = opts.year ? parseInt(opts.year, 10) : null;
+  if (isNaN(yearHint)) yearHint = null;
+  var cached = cachedCoverFor(series, issue);
+  var start = cached ? loadImageOk(cached).then(function(ok){ return ok ? { url: cached, source: "collection", rateLimited: false } : null; }) : Promise.resolve(null);
+  return start.then(function(hit){
+    if (hit) return hit;
+    var catP = opts.barcode ? catalogCoverForBarcode(opts.barcode) : Promise.resolve(null);
+    return catP.then(function(cat){
+      if (cat && cat.url) return { url: cat.url, source: "catalog", rateLimited: false };
+      return metronFind(series, issue, yearHint, opts.barcode).then(function(m){
+        if (m.match) return { url: m.match.url, source: "metron", rateLimited: false, metron: m.match };
+        return cvCoverViaSearch(series, issue, yearHint).then(function(cv){
+          if (cv && cv.url) return { url: cv.url, source: "comicvine", rateLimited: false, cv: cv };
+          if (cv && cv.rateLimited) return { url: "", source: "", rateLimited: true, limitedSource: "Comic Vine" };
+          if (m.rateLimited) return { url: "", source: "", rateLimited: true, limitedSource: "Metron" };
+          return { url: "", source: "", rateLimited: false, metronUnreachable: !!m.unreachable, metronAuthError: !!m.authError };
+        });
+      });
+    });
+  });
+}
+function metronFallbackForSearch(series, issue, yearHint, reasonNote){
+  /* Shared Search-tab fallback: ask Metron, apply on success, otherwise
+     explain in plain words what happened at each source. */
+  if (!hasMetron()){
+    if (reasonNote === "cv-limited") setLookupStatus(CV_RATE_LIMIT_MSG + " Add a free Metron login in Settings as a backup source, try again in a bit, or enter the comic manually below.", true);
+    else if (reasonNote === "cv-none") setLookupStatus("No match found on Comic Vine for " + series + " #" + issue + ". Double-check the spelling and number, add a year hint, or enter it manually below. A free Metron login in Settings adds a second source to try.", true);
+    else setLookupStatus("Add your free Comic Vine key or a Metron login in Settings first — manual entry below still works.", true);
+    return Promise.resolve(false);
+  }
+  setLookupStatus("Checking Metron for " + series + " #" + issue + "…");
+  return metronFind(series, issue, yearHint, $("fBarcode").value).then(function(m){
+    if (m.match){
+      applyMetronMatch(m.match, reasonNote === "cv-limited"
+        ? "Comic Vine is limiting lookups right now, but Metron had it — " + m.match.seriesName + " #" + m.match.number + ", cover from Metron. Details are filled in below."
+        : "Found it on Metron — " + m.match.seriesName + " #" + m.match.number + ". Cover and details are filled in below (source: Metron).");
+      return true;
+    }
+    if (m.rateLimited) setLookupStatus(METRON_RATE_LIMIT_MSG + (reasonNote === "cv-limited" ? " Comic Vine is limiting lookups too, so covers are paused — details can still be entered manually below." : " Try again in a bit, or enter the comic manually below."), true);
+    else if (m.authError) setLookupStatus("Metron didn't accept the login saved in Settings — check it there, or enter the comic manually below.", true);
+    else if (m.unreachable) setLookupStatus("Metron couldn't be reached from this browser, and Comic Vine didn't turn up a cover either. Check your connection, try again, or enter the comic manually below.", true);
+    else if (reasonNote === "metron-only") setLookupStatus("Metron doesn't have " + series + " #" + issue + " with a cover that loads. Double-check the number, add a year hint, or enter it manually below.", true);
+    else if (reasonNote === "cv-limited") setLookupStatus(CV_RATE_LIMIT_MSG + " Metron doesn't have that issue either. You can still save the comic now and fetch its cover later.", true);
+    else setLookupStatus("Neither Comic Vine nor Metron has " + series + " #" + issue + " with a cover that loads. Double-check the number, add a year hint, or enter it manually below.", true);
+    return false;
+  });
+}
 $("lookupBtn").addEventListener("click", function(){
   var series = ($("lkSeries").value || $("fSeries").value).trim();
   var issue = ($("lkIssue").value || $("fIssue").value).trim();
   var yearHint = parseInt(($("lkYear").value || $("fYear").value), 10);
-  if (!cvKey){ setLookupStatus("Add your free Comic Vine key in Settings first — manual entry below still works.", true); return; }
+  if (isNaN(yearHint)) yearHint = null;
   if (!series || !issue){ setLookupStatus("Enter a series name and an issue number first.", true); return; }
-  setLookupStatus("Searching Comic Vine for " + series + " #" + issue + "…");
+  if (!hasAnyLookup()){ setLookupStatus("Add your free Comic Vine key or a Metron login in Settings first — manual entry below still works.", true); return; }
   $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
   $("lookupBtn").disabled = true;
-  cvFindMatches(series, issue, yearHint)
-  .then(function(matches){
-    $("lookupBtn").disabled = false;
-    if (!matches.length){ setLookupStatus("Comic Vine has that series, but no issue #" + issue + " in the runs checked. Double-check the number, add a year hint, or enter it manually below.", true); return; }
-    if (matches.length === 1){ applyMatch(matches[0]); setLookupStatus("Found it — " + matches[0].volume.name + " (" + (matches[0].volume.start_year || "?") + "). Details and cover are filled in below."); return; }
-    setLookupStatus(matches.length + " runs have a #" + issue + ". Tap the run you mean — cover and details fill in from your pick:");
-    $("runPicker").innerHTML = matches.map(function(m){
-      return '<button class="run-opt" type="button" data-mid="' + m._mid + '"><strong>' + esc(m.volume.name) + " — " + esc(m.volume.start_year || "year?") + '</strong><span>' + esc((m.volume.publisher && m.volume.publisher.name) || "") + (m.issue.name ? " · “" + esc(m.issue.name) + "”" : "") + "</span></button>";
-    }).join("");
-    window._izMatches = matches;
-    $("runPicker").querySelectorAll(".run-opt").forEach(function(b){ b.addEventListener("click", function(){
-      var m = (window._izMatches || []).filter(function(x){ return x._mid === b.getAttribute("data-mid"); })[0]; if (m) applyMatch(m);
-    }); });
-    var hinted = yearHint ? matches.filter(function(m){ return parseInt(m.volume.start_year,10) === yearHint; })[0] : null;
-    if (hinted) applyMatch(hinted);
-  })
-  .catch(function(err){
-    $("lookupBtn").disabled = false;
-    if (err && err.rateLimited) setLookupStatus(CV_RATE_LIMIT_MSG + " Try again in a bit, or enter the comic manually below.", true);
-    else setLookupStatus("Lookup failed: " + err.message + " — check your key in Settings, or enter the comic manually below.", true);
+  var done = function(){ $("lookupBtn").disabled = false; };
+  /* Cache first: if this device already has a cover for this exact comic,
+     reuse it and spend no lookup quota at all. */
+  var cached = cachedCoverFor(series, issue);
+  var cacheStep = cached ? loadImageOk(cached).then(function(ok){ return ok ? cached : ""; }) : Promise.resolve("");
+  cacheStep.then(function(cachedUrl){
+    if (cachedUrl){
+      var owned = comics.filter(function(c){ return coverCacheKey(c.series, c.issue) === coverCacheKey(series, issue) && c.cover === cachedUrl; })[0];
+      $("fSeries").value = owned ? owned.series : series; $("lkSeries").value = owned ? owned.series : series;
+      $("fIssue").value = issue; $("lkIssue").value = issue;
+      if (owned){
+        if (owned.year && !$("fYear").value){ $("fYear").value = owned.year; $("lkYear").value = owned.year; }
+        if (owned.publisher && !$("fPublisher").value) $("fPublisher").value = owned.publisher;
+        if (owned.story && !$("fStory").value) $("fStory").value = owned.story;
+        if (owned.volumeId) $("fVolumeId").value = owned.volumeId;
+      }
+      $("fCoverUrl").value = cachedUrl; updateCoverPreview();
+      $("lookupCover").src = cachedUrl; $("lookupTitle").textContent = (owned ? owned.series : series) + " #" + issue;
+      $("lookupSub").textContent = "Cover reused from your collection";
+      $("lookupPreview").classList.remove("hidden");
+      setLookupStatus("Already in your collection — its cover was reused, so no lookup was spent. Details are filled in below.");
+      done(); return;
+    }
+    if (!cvKey){ metronFallbackForSearch(series, issue, yearHint, "metron-only").then(done, done); return; }
+    setLookupStatus("Searching Comic Vine for " + series + " #" + issue + "…");
+    cvFindMatches(series, issue, yearHint)
+    .then(function(matches){
+      if (!matches.length){ return metronFallbackForSearch(series, issue, yearHint, "cv-none").then(done, done); }
+      if (matches.length === 1){
+        var only = matches[0];
+        var onlyImg = only.issue.image ? (only.issue.image.original_url || only.issue.image.medium_url || only.issue.image.small_url || "") : "";
+        applyMatch(only);
+        if (onlyImg){ setLookupStatus("Found it on Comic Vine — " + only.volume.name + " (" + (only.volume.start_year || "?") + "). Details and cover are filled in below."); done(); return; }
+        /* Comic Vine has the issue but no cover for it — try Metron for the cover only. */
+        if (hasMetron()){
+          setLookupStatus("Comic Vine has the issue but no cover for it — checking Metron for the cover…");
+          metronFind(series, issue, yearHint, $("fBarcode").value).then(function(m){
+            if (m.match){ $("fCoverUrl").value = m.match.url; cacheCover(series, issue, m.match.url); updateCoverPreview(); $("lookupCover").src = m.match.url; $("lookupPreview").classList.remove("hidden"); setLookupStatus("Found the issue on Comic Vine; its cover came from Metron. Details and cover are filled in below."); }
+            else setLookupStatus("Found the issue on Comic Vine, but neither source has a cover that loads for it. Details are filled in below — you can add a cover photo in the form.", true);
+            done();
+          });
+          return;
+        }
+        setLookupStatus("Found it on Comic Vine — " + only.volume.name + " (" + (only.volume.start_year || "?") + "), but Comic Vine has no cover image for this issue. Details are filled in below."); done(); return;
+      }
+      setLookupStatus(matches.length + " runs have a #" + issue + ". Tap the run you mean — cover and details fill in from your pick:");
+      $("runPicker").innerHTML = matches.map(function(m){
+        return '<button class="run-opt" type="button" data-mid="' + m._mid + '"><strong>' + esc(m.volume.name) + " — " + esc(m.volume.start_year || "year?") + '</strong><span>' + esc((m.volume.publisher && m.volume.publisher.name) || "") + (m.issue.name ? " · “" + esc(m.issue.name) + "”" : "") + "</span></button>";
+      }).join("");
+      window._izMatches = matches;
+      $("runPicker").querySelectorAll(".run-opt").forEach(function(b){ b.addEventListener("click", function(){
+        var m = (window._izMatches || []).filter(function(x){ return x._mid === b.getAttribute("data-mid"); })[0]; if (m) applyMatch(m);
+      }); });
+      var hinted = yearHint ? matches.filter(function(m){ return parseInt(m.volume.start_year,10) === yearHint; })[0] : null;
+      if (hinted) applyMatch(hinted);
+      done();
+    })
+    .catch(function(err){
+      if (err && err.rateLimited){ metronFallbackForSearch(series, issue, yearHint, "cv-limited").then(done, done); return; }
+      setLookupStatus("Lookup failed: " + err.message + " — check your key in Settings, or enter the comic manually below.", true);
+      done();
+    });
   });
 });
 
@@ -838,7 +1130,11 @@ function cvCoverViaSearch(series, issue, yearHint){
     return null;
   });
 }
+function bcSourceName(source){ return source === "metron" ? "Metron" : source === "collection" ? "your collection" : source === "comicvine" ? "Comic Vine" : "the barcode catalog"; }
 function resolveBarcodeCover(c, yr, done){
+  /* Cover order for a barcode hit: catalog image → cover already in the
+     collection → Metron → Comic Vine (the shared Search lookup). Each
+     candidate is load-tested; a cover is only reported once one loads. */
   var variants = c.coverUrl ? coverUrlVariants(c.coverUrl) : [];
   var chain = Promise.resolve("");
   variants.forEach(function(u){
@@ -849,11 +1145,25 @@ function resolveBarcodeCover(c, yr, done){
   });
   chain.then(function(good){
     if (good){ done(good, "catalog"); return; }
+    var series = c.seriesTitle || $("fSeries").value.trim();
     var issue = c.number ? String(c.number) : $("fIssue").value.trim();
-    cvCoverViaSearch(c.seriesTitle || $("fSeries").value.trim(), issue, parseInt(yr, 10) || null).then(function(found){
-      if (found && found.rateLimited){ done("", "", null, true); return; }
-      if (!found){ done("", ""); return; }
-      done(found.url, "comicvine", found);
+    var yearHint = parseInt(yr, 10) || null;
+    var cached = cachedCoverFor(series, issue);
+    var cacheStep = cached ? loadImageOk(cached).then(function(ok){ return ok ? cached : ""; }) : Promise.resolve("");
+    cacheStep.then(function(cachedUrl){
+      if (cachedUrl){ done(cachedUrl, "collection"); return; }
+      metronFind(series, issue, yearHint, $("fBarcode").value.trim()).then(function(m){
+        if (m.match){ done(m.match.url, "metron", m.match); return; }
+        cvCoverViaSearch(series, issue, yearHint).then(function(found){
+          if (found && found.rateLimited){ done("", "", null, true, "Comic Vine"); return; }
+          if (!found){
+            if (m.rateLimited) done("", "", null, true, "Metron");
+            else done("", "", null, false, m.unreachable ? "metron-unreachable" : (m.authError ? "metron-auth" : ""));
+            return;
+          }
+          done(found.url, "comicvine", found);
+        });
+      });
     });
   });
 }
@@ -871,10 +1181,10 @@ function applyBarcodeCandidate(c, onCover){
   if (vparts.length) $("fVariant").value = vparts.join(" · ");
   var seq = ++bcCoverSeq;
   $("bcPreview").classList.add("hidden");
-  resolveBarcodeCover(c, yr, function(url, source, cvMatch, rateLimited){
+  resolveBarcodeCover(c, yr, function(url, source, cvMatch, rateLimited, rateInfo){
     if (seq !== bcCoverSeq) return;
     if (url){
-      $("fCoverUrl").value = url; updateCoverPreview();
+      $("fCoverUrl").value = url; cacheCover(c.seriesTitle || $("fSeries").value, c.number || $("fIssue").value, url); updateCoverPreview();
       if (cvMatch){
         if (cvMatch.volumeId) $("fVolumeId").value = cvMatch.volumeId;
         if (cvMatch.story && !$("fStory").value) $("fStory").value = cvMatch.story;
@@ -884,7 +1194,7 @@ function applyBarcodeCandidate(c, onCover){
       $("bcSub").textContent = [c.issueTitle, yr, c.publisher, c.editionName].filter(Boolean).join(" · ");
       $("bcPreview").classList.remove("hidden");
     }
-    if (onCover) onCover({ ok: !!url, source: source, hadCatalogCover: !!c.coverUrl, rateLimited: !!rateLimited });
+    if (onCover) onCover({ ok: !!url, source: source, hadCatalogCover: !!c.coverUrl, rateLimited: !!rateLimited, limitedSource: rateLimited ? rateInfo : "", metronNote: !rateLimited ? (rateInfo || "") : "" });
   });
 }
 function applyBarcode(rawMain, rawAddon){
@@ -924,9 +1234,9 @@ function applyBarcode(rawMain, rawAddon){
       var hint = (!c.number && !addon) ? " To pin down the exact issue, add the small 5-digit add-on code printed beside the barcode and look up again." : "";
       applyBarcodeCandidate(c, function(res){
         if (res.ok && res.source === "catalog") setBcStatus(base + "Details and cover are filled in below." + hint, "ok");
-        else if (res.ok) setBcStatus(base + "Details are filled in below. The catalog's cover image wouldn't load, so the cover was pulled from Comic Vine instead." + hint, "ok");
-        else if (res.rateLimited) setBcStatus(base + CV_RATE_LIMIT_MSG + " You can still save the comic now and add a cover photo in the form below." + hint, "err");
-        else setBcStatus(base + "Details are filled in below, but no working cover could be loaded" + (cvKey ? "." : " — if you add your free Comic Vine key in Settings, covers can also be pulled from there.") + " You can add a cover photo in the form below." + hint, "err");
+        else if (res.ok) setBcStatus(base + "Details are filled in below. The catalog's cover image wouldn't load, so the cover was pulled from " + bcSourceName(res.source) + " instead." + hint, "ok");
+        else if (res.rateLimited) setBcStatus(base + (res.limitedSource === "Metron" ? METRON_RATE_LIMIT_MSG : CV_RATE_LIMIT_MSG) + " You can still save the comic now and add a cover photo in the form below." + hint, "err");
+        else setBcStatus(base + "Details are filled in below, but no working cover could be loaded" + (res.metronNote === "metron-unreachable" ? " — Metron couldn't be reached from this browser" : "") + (hasAnyLookup() ? "." : " — if you add a free Metron login or Comic Vine key in Settings, covers can also be pulled from there.") + " You can add a cover photo in the form below." + hint, "err");
       });
       setBcStatus(base + "Checking that the cover loads…", "ok");
       return;
@@ -941,9 +1251,9 @@ function applyBarcode(rawMain, rawAddon){
       applyBarcodeCandidate(c, function(res){
         var msg = "Filled in — " + (c.seriesTitle || "") + (c.number ? " #" + c.number : "") + ". ";
         if (res.ok && res.source === "catalog") setBcStatus(msg + "Cover loaded too — check the details below, then Save comic.", "ok");
-        else if (res.ok) setBcStatus(msg + "The catalog's cover image wouldn't load, so the cover was pulled from Comic Vine instead. Check the details below, then Save comic.", "ok");
-        else if (res.rateLimited) setBcStatus(msg + CV_RATE_LIMIT_MSG + " You can still save the comic now and add a cover photo in the form below.", "err");
-        else setBcStatus(msg + "No working cover could be loaded — you can add a cover photo in the form below, then Save comic.", "err");
+        else if (res.ok) setBcStatus(msg + "The catalog's cover image wouldn't load, so the cover was pulled from " + bcSourceName(res.source) + " instead. Check the details below, then Save comic.", "ok");
+        else if (res.rateLimited) setBcStatus(msg + (res.limitedSource === "Metron" ? METRON_RATE_LIMIT_MSG : CV_RATE_LIMIT_MSG) + " You can still save the comic now and add a cover photo in the form below.", "err");
+        else setBcStatus(msg + "No working cover could be loaded" + (res.metronNote === "metron-unreachable" ? " (Metron couldn't be reached from this browser)" : "") + " — you can add a cover photo in the form below, then Save comic.", "err");
       });
       $("bcPicker").querySelectorAll(".run-opt").forEach(function(x){ x.classList.toggle("selected", x === b); });
       setBcStatus("Checking that the cover loads…", "");
@@ -1023,6 +1333,64 @@ $("scanStartBtn").addEventListener("click", function(){
   }).catch(function(){ status.textContent = "Camera permission was denied — type the barcode digits below instead."; status.className = "status-msg err"; });
 });
 
+/* ---------- fetch missing covers ----------
+   Walks the saved comics that have no cover, ONE at a time with a polite
+   pause between them, trying collection cache → barcode catalog → Metron
+   → Comic Vine for each. Every cover that lands is saved immediately, so
+   the walk is resumable: running it again only retries comics still
+   missing covers. If a source reports rate limiting, the walk stops and
+   says so, leaving the rest for later. */
+var fetchCoversRunning = false, fetchCoversStop = false;
+function setFetchStatus(msg){
+  var a = $("fetchCoversStatus"); if (a) a.textContent = msg;
+  var b = $("settingsFetchStatus"); if (b) b.textContent = msg;
+}
+function sleepMs(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function fetchMissingCovers(){
+  if (fetchCoversRunning) return;
+  var missing = comics.filter(function(c){ return !c.cover; });
+  if (!missing.length){ setFetchStatus("Every comic already has a cover — nothing to fetch."); toast("No missing covers."); return; }
+  if (!hasAnyLookup() && !missing.some(function(c){ return !!c.barcode; })){
+    setFetchStatus("Add a free Metron login or Comic Vine key in Settings so covers can be looked up — comics with barcodes can also match through the free catalog.");
+    toast("Add a cover source in Settings first.");
+    return;
+  }
+  fetchCoversRunning = true; fetchCoversStop = false;
+  $("stopFetchCoversBtn").classList.remove("hidden");
+  renderStats();
+  var total = missing.length, fixed = 0, idx = 0;
+  function finish(msg){
+    fetchCoversRunning = false;
+    $("stopFetchCoversBtn").classList.add("hidden");
+    save("iz_comics", comics); renderAll(); setFetchStatus(msg);
+  }
+  function step(){
+    if (fetchCoversStop){ finish("Stopped — added covers to " + fixed + " of " + total + ". " + (total - idx) + " still missing; run Fetch missing covers again any time to pick up where this left off."); return; }
+    if (idx >= missing.length){ finish("Done — added covers to " + fixed + " of " + total + " comics." + (total - fixed > 0 ? " " + (total - fixed) + " still missing (no source had a cover that loads) — running it again later retries just those." : "")); return; }
+    var target = missing[idx];
+    var live = comics.filter(function(x){ return x.id === target.id; })[0];
+    if (!live || live.cover){ idx++; step(); return; }
+    setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + ": " + live.series + " #" + live.issue + "…");
+    resolveCoverChain({ series: live.series, issue: live.issue, year: live.year, barcode: live.barcode }).then(function(res){
+      if (res.rateLimited && !res.url){
+        finish("Stopped — " + (res.limitedSource || "A cover source") + " is limiting lookups right now, so covers are paused. Added covers to " + fixed + " of " + total + "; " + (total - idx) + " still missing. Wait a while, then run Fetch missing covers again — it picks up where this left off.");
+        return;
+      }
+      if (res.url){
+        live.cover = res.url; cacheCover(live.series, live.issue, res.url); fixed++;
+        save("iz_comics", comics); renderAll();
+        setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + " checked, " + fixed + " covers added (latest from " + bcSourceName(res.source) + ").");
+      }
+      idx++;
+      if (idx < missing.length && !fetchCoversStop) sleepMs(1200).then(step); else step();
+    });
+  }
+  step();
+}
+$("fetchCoversBtn").addEventListener("click", fetchMissingCovers);
+$("settingsFetchCoversBtn").addEventListener("click", function(){ closeOverlay("settingsOverlay"); fetchMissingCovers(); });
+$("stopFetchCoversBtn").addEventListener("click", function(){ fetchCoversStop = true; });
+
 /* ---------- wishlist ---------- */
 $("wishForm").addEventListener("submit", function(e){
   e.preventDefault();
@@ -1087,7 +1455,36 @@ $("importBtn").addEventListener("click", function(){ $("importFile").click(); })
 $("importFile").addEventListener("change", function(){ if ($("importFile").files[0]) importCSV($("importFile").files[0]); $("importFile").value = ""; });
 
 /* ---------- settings ---------- */
-$("settingsBtn").addEventListener("click", function(){ $("cvKeyInput").value = cvKey; $("cvStatus").textContent = cvKey ? "A key is saved on this device." : "No key saved yet — lookups are off, manual entry works fully."; $("cvStatus").className = "status-msg ok"; openOverlay("settingsOverlay"); });
+$("settingsBtn").addEventListener("click", function(){
+  $("cvKeyInput").value = cvKey; $("cvStatus").textContent = cvKey ? "A key is saved on this device." : "No key saved yet — Metron can still cover lookups if it's set up below; manual entry works fully either way."; $("cvStatus").className = "status-msg ok";
+  $("metronUserInput").value = metronUser; $("metronPassInput").value = metronPass;
+  $("metronStatus").textContent = hasMetron() ? "A Metron login is saved on this device — it's the backup cover source." : "No Metron login saved yet — covers fall back to Comic Vine only."; $("metronStatus").className = "status-msg ok";
+  openOverlay("settingsOverlay");
+});
+$("metronSaveBtn").addEventListener("click", function(){
+  metronUser = $("metronUserInput").value.trim();
+  metronPass = $("metronPassInput").value.trim();
+  try{
+    if (metronUser) localStorage.setItem("iz_metron_user", metronUser); else localStorage.removeItem("iz_metron_user");
+    if (metronPass) localStorage.setItem("iz_metron_pass", metronPass); else localStorage.removeItem("iz_metron_pass");
+  }catch(e){}
+  $("metronStatus").textContent = hasMetron() ? "Metron login saved on this device." : "Metron login cleared."; $("metronStatus").className = "status-msg ok";
+  toast(hasMetron() ? "Metron login saved." : "Metron login cleared.");
+});
+$("metronTestBtn").addEventListener("click", function(){
+  var u = $("metronUserInput").value.trim(), p = $("metronPassInput").value.trim();
+  if (!p){ $("metronStatus").textContent = "Enter your Metron password (or API token) first."; $("metronStatus").className = "status-msg err"; return; }
+  $("metronStatus").textContent = "Testing…"; $("metronStatus").className = "status-msg ok";
+  var prevU = metronUser, prevP = metronPass; metronUser = u; metronPass = p;
+  metronFetch("/api/series/?page_size=1").then(function(){
+    $("metronStatus").textContent = "That login works — Metron answered."; $("metronStatus").className = "status-msg ok";
+  }).catch(function(err){
+    if (err && err.rateLimited){ $("metronStatus").textContent = "Metron answered but is limiting requests right now — the login itself reached Metron. Try again in a bit."; $("metronStatus").className = "status-msg ok"; }
+    else if (err && err.authError){ $("metronStatus").textContent = "Metron didn't accept that login — double-check the username and password (or token)."; $("metronStatus").className = "status-msg err"; }
+    else if (err && err.unreachable){ $("metronStatus").textContent = "Metron couldn't be reached from this browser — it may be blocking browser requests or the connection failed. Comic Vine lookups are unaffected."; $("metronStatus").className = "status-msg err"; }
+    else { $("metronStatus").textContent = "Metron didn't answer as expected (" + err.message + ")."; $("metronStatus").className = "status-msg err"; }
+  }).then(function(){ metronUser = prevU; metronPass = prevP; });
+});
 $("openSettingsFromAdd").addEventListener("click", function(){ closeOverlay("addOverlay"); $("settingsBtn").click(); });
 $("cvSaveBtn").addEventListener("click", function(){
   cvKey = $("cvKeyInput").value.trim();
@@ -1106,9 +1503,9 @@ $("cvTestBtn").addEventListener("click", function(){
 });
 var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
-  if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, and key stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
-  comics = []; wishlist = []; cvKey = "";
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); }catch(e){}
+  if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Comic Vine key, and Metron login stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
+  comics = []; wishlist = []; cvKey = ""; metronUser = ""; metronPass = "";
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); }catch(e){}
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
 });
