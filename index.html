@@ -185,6 +185,16 @@
   .cover-tools{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:11px 14px; margin:10px 0 4px; }
   .cover-tools .ct-text{ font-size:.9rem; color:var(--muted); flex:1 1 220px; }
   .cover-tools .ct-text strong{ color:var(--ink); }
+
+  /* Notice banner (update / first-run welcome) */
+  .notice{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:15px 16px; margin-top:16px; display:none; box-shadow:var(--shadow); }
+  .notice.show{ display:block; }
+  .notice h3{ font-size:1.02rem; font-weight:800; color:var(--red); margin-bottom:5px; }
+  .notice p{ color:var(--muted); font-size:.92rem; }
+  .notice p strong{ color:var(--ink); }
+  .notice ul{ margin:4px 0 0; padding-left:20px; color:var(--muted); font-size:.92rem; }
+  .notice ul li{ margin-top:3px; }
+  .notice .sheet-actions{ margin-top:12px; }
   .hidden{ display:none !important; }
 </style>
 </head>
@@ -209,6 +219,16 @@
 </header>
 
 <main class="wrap">
+  <div class="notice" id="noticeBanner" role="status">
+    <h3 id="noticeTitle"></h3>
+    <div id="noticeBody"></div>
+    <div class="sheet-actions">
+      <button class="btn red small hidden" type="button" id="noticeSettingsBtn">Open Settings</button>
+      <span class="spacer"></span>
+      <button class="btn small" type="button" id="noticeDismissBtn">Got it</button>
+    </div>
+  </div>
+
   <section class="stats" aria-label="Collection totals">
     <div class="stat"><div class="num" id="statCount">0</div><div class="lbl">Comics owned</div></div>
     <div class="stat"><div class="num" id="statSpent">$0.00</div><div class="lbl">Total spent</div></div>
@@ -506,6 +526,7 @@ export default {
     </div>
     <p class="status-msg" id="settingsFetchStatus"></p>
     <p class="status-msg" id="wipeStatus"></p>
+    <p style="font-size:.82rem;color:var(--muted);margin-top:16px">Issue Zero · app version <span id="appVersionLabel"></span>. When a newer version arrives, a note at the top of the app says what changed.</p>
   </div>
 </div>
 
@@ -1705,7 +1726,7 @@ var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
   if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, and relay address stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
   comics = []; wishlist = []; metronUser = ""; metronPass = ""; relayUrl = "";
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); }catch(e){}
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
   var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var uu = $("metronUserInput"); if (uu) uu.value = ""; var pp = $("metronPassInput"); if (pp) pp.value = "";
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
@@ -1720,6 +1741,49 @@ window.addEventListener("appinstalled", function(){ $("installBtn").style.displa
 if ("serviceWorker" in navigator){
   try { navigator.serviceWorker.register("sw.js").catch(function(){}); } catch(e){}
 }
+
+/* ---------- update & first-run notices ----------
+   APP_VERSION identifies the build the user is looking at. Bump it (and
+   refresh WHATS_NEW) on every update: on the next open, anyone whose
+   stored iz_seen_version differs sees the “updated” banner once, until
+   they dismiss it. A device with no saved Issue Zero data at all and no
+   iz_onboarded flag is a first-time user and gets the welcome banner
+   pointing at Settings instead. */
+var APP_VERSION = "2026-11-29";
+var WHATS_NEW = [
+  "Issue Zero now posts a note right here whenever the app has been updated, so you can see what changed.",
+  "First time opening the app? A welcome note now points you to Settings to set up cover lookups."
+];
+function showNotice(kind){
+  var b = $("noticeBanner"); if (!b) return;
+  if (kind === "welcome"){
+    $("noticeTitle").textContent = "Welcome to Issue Zero";
+    $("noticeBody").innerHTML = "<p>One quick setup step first: open <strong>Settings</strong> and add your free Metron login and relay address — that's what powers series search and cover lookups. Manual entry and the barcode catalog work either way, and everything you save stays on this device.</p>";
+    $("noticeSettingsBtn").classList.remove("hidden");
+  } else {
+    $("noticeTitle").textContent = "Issue Zero was updated";
+    $("noticeBody").innerHTML = "<p>Here's what's new in this version:</p><ul>" + WHATS_NEW.map(function(n){ return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>";
+    $("noticeSettingsBtn").classList.add("hidden");
+  }
+  b.classList.add("show");
+}
+function dismissNotice(){
+  var b = $("noticeBanner"); if (b) b.classList.remove("show");
+  try{ localStorage.setItem("iz_seen_version", APP_VERSION); localStorage.setItem("iz_onboarded", "1"); }catch(e){}
+}
+$("noticeDismissBtn").addEventListener("click", dismissNotice);
+$("noticeSettingsBtn").addEventListener("click", function(){ dismissNotice(); $("settingsBtn").click(); });
+(function initNotices(){
+  var verLabel = $("appVersionLabel"); if (verLabel) verLabel.textContent = APP_VERSION;
+  var seen = "", onboarded = "", hasSavedData = false;
+  try{
+    seen = localStorage.getItem("iz_seen_version") || "";
+    onboarded = localStorage.getItem("iz_onboarded") || "";
+    hasSavedData = ["iz_comics","iz_wishlist","iz_metron_user","iz_metron_pass","iz_relay","iz_theme"].some(function(k){ return localStorage.getItem(k) !== null; });
+  }catch(e){}
+  if (!seen && !onboarded && !hasSavedData){ showNotice("welcome"); return; }
+  if (seen !== APP_VERSION) showNotice("update");
+})();
 
 /* ---------- go ---------- */
 renderAll();
