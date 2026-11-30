@@ -527,8 +527,12 @@ export default {
     </details>
     <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
     <h3 style="font-size:1rem;margin-bottom:6px">MyComicShop</h3>
-    <p style="font-size:.92rem;color:var(--muted)">Optional and personal: if you have a private MyComicShop feed, paste its address here and your want list and purchases will show in the app. Leave blank to hide this feature.</p>
-    <label class="flabel" for="mcsFeedInput" style="margin-top:10px">MyComicShop feed URL</label>
+    <p style="font-size:.92rem;color:var(--muted)">Optional and personal: import a MyComicShop lists file and your want list and purchases will show in the app, stored only on this device. If you have a private feed address instead, you can paste it below.</p>
+    <div class="sheet-actions" style="margin-top:10px">
+      <button class="btn" type="button" id="mcsImportBtn">Import MyComicShop lists from a file</button>
+      <input type="file" id="mcsImportFile" accept=".json,application/json" class="hidden" />
+    </div>
+    <label class="flabel" for="mcsFeedInput" style="margin-top:14px">MyComicShop feed URL</label>
     <input class="field-input" id="mcsFeedInput" placeholder="https://…your private feed address…" autocomplete="off" spellcheck="false" inputmode="url" />
     <div class="sheet-actions">
       <button class="btn" type="button" id="mcsLoadBtn">Load now</button>
@@ -1685,11 +1689,12 @@ $("settingsExportBtn").addEventListener("click", exportCSV);
 $("importBtn").addEventListener("click", function(){ $("importFile").click(); });
 $("importFile").addEventListener("change", function(){ if ($("importFile").files[0]) importCSV($("importFile").files[0]); $("importFile").value = ""; });
 
-/* ---------- MyComicShop feed ----------
-   Personal-data-by-URL only, same pattern as the relay setting: nothing
-   about MyComicShop ships in the app. If the user pastes a private feed
-   address in Settings (iz_mcs_feed), the app fetches that JSON and shows
-   the want list and purchases in the Wishlist tab. The last good feed is
+/* ---------- MyComicShop lists ----------
+   Nothing about MyComicShop ships in the app. Primary path is a file
+   import in Settings: the JSON is stored only on this device
+   (iz_mcs_cache) and shown in the Wishlist tab. As a secondary option,
+   if the user pastes a private feed address in Settings (iz_mcs_feed),
+   the app fetches that JSON the same way. The last good data is
    cached (iz_mcs_cache) so the sections still show offline. With no feed
    address saved, the feature is completely inert. */
 function mcsFeedSaved(){ return !!String(mcsFeedUrl || "").trim(); }
@@ -1718,9 +1723,12 @@ function fetchMcsFeed(){
 }
 function renderMcs(){
   var area = $("mcsArea"); if (!area) return;
-  if (!mcsFeedSaved()){ area.innerHTML = ""; return; }
   if (!mcsFeed){
-    area.innerHTML = '<p class="mcs-note">MyComicShop lists haven\'t loaded yet — check the feed address in Settings.</p>';
+    if (mcsFeedSaved()){
+      area.innerHTML = '<p class="mcs-note">MyComicShop lists haven\'t loaded yet — check the feed address in Settings.</p>';
+    } else {
+      area.innerHTML = "";
+    }
     return;
   }
   var html = "";
@@ -1804,9 +1812,34 @@ function persistMcsFeedFromInput(){
   mcsFeedUrl = inp ? inp.value.trim() : mcsFeedUrl;
   if (inp) inp.value = mcsFeedUrl;
   try{ if (mcsFeedUrl) localStorage.setItem("iz_mcs_feed", mcsFeedUrl); else localStorage.removeItem("iz_mcs_feed"); }catch(e){}
-  if (!mcsFeedUrl){ mcsFeed = null; try{ localStorage.removeItem("iz_mcs_cache"); }catch(e){} }
   renderMcs();
   return mcsFeedUrl;
+}
+function importMcsFile(file){
+  var st = $("mcsStatus");
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(){
+    var j = null;
+    try{ j = JSON.parse(String(reader.result || "")); }catch(e){ j = null; }
+    if (!j || typeof j !== "object" || (!Array.isArray(j.wantlist) && !Array.isArray(j.purchases))){
+      if (st){ st.textContent = "That file couldn't be read as a MyComicShop lists file — nothing was imported."; st.className = "status-msg err"; }
+      toast("That file couldn't be read as a MyComicShop lists file.");
+      return;
+    }
+    mcsFeed = j;
+    save("iz_mcs_cache", j);
+    renderMcs();
+    var updatedLabel = j.updated ? mcsDateLabel(j.updated) : "";
+    var msg = updatedLabel ? ("MyComicShop lists imported — updated " + updatedLabel) : "MyComicShop lists imported";
+    if (st){ st.textContent = msg + " — " + mcsList("wantlist").length + " want-list " + (mcsList("wantlist").length === 1 ? "item" : "items") + " and " + mcsList("purchases").length + " " + (mcsList("purchases").length === 1 ? "purchase" : "purchases") + " now show in the Wishlist tab."; st.className = "status-msg ok"; }
+    toast(msg);
+  };
+  reader.onerror = function(){
+    if (st){ st.textContent = "That file couldn't be read as a MyComicShop lists file — nothing was imported."; st.className = "status-msg err"; }
+    toast("That file couldn't be read as a MyComicShop lists file.");
+  };
+  reader.readAsText(file);
 }
 function mcsLoadWithStatus(){
   persistMcsFeedFromInput();
@@ -1831,7 +1864,7 @@ $("settingsBtn").addEventListener("click", function(){
   $("metronPassInput").value = metronPass;
   var ri = $("cvRelayInput"); if (ri) ri.value = relayUrl;
   var mf = $("mcsFeedInput"); if (mf) mf.value = mcsFeedUrl;
-  var ms = $("mcsStatus"); if (ms){ ms.textContent = mcsFeedSaved() ? (mcsFeed ? "Feed saved on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : "Feed address saved — tap Load now to fetch your lists.") : ""; ms.className = "status-msg ok"; }
+  var ms = $("mcsStatus"); if (ms){ ms.textContent = mcsFeedSaved() ? (mcsFeed ? "Feed saved on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : "Feed address saved — tap Load now to fetch your lists.") : (mcsFeed ? "Lists stored on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : ""); ms.className = "status-msg ok"; }
   $("metronStatus").textContent = hasMetronCreds() ? "A Metron login is saved on this device." + (usingRelay() ? " Relay is on — lookups go through your relay." : " No relay set — Metron can't be reached from a web page without one; add your relay above.") : "No Metron login saved yet — manual entry and the barcode catalog work fully either way."; $("metronStatus").className = "status-msg ok";
   openOverlay("settingsOverlay");
 });
@@ -1891,10 +1924,14 @@ $("metronTestBtn").addEventListener("click", function(){
 $("mcsSaveBtn").addEventListener("click", function(){
   persistMcsFeedFromInput();
   var st = $("mcsStatus");
-  if (st){ st.textContent = mcsFeedSaved() ? "Feed address saved on this device. Tap Load now to fetch your lists." : "Feed address cleared — the MyComicShop sections are hidden."; st.className = "status-msg ok"; }
+  if (st){ st.textContent = mcsFeedSaved() ? "Feed address saved on this device. Tap Load now to fetch your lists." : (mcsFeed ? "Feed address cleared — your imported lists still show in the Wishlist tab." : "Feed address cleared — the MyComicShop sections are hidden."); st.className = "status-msg ok"; }
   toast(mcsFeedSaved() ? "MyComicShop feed address saved." : "MyComicShop feed address cleared.");
 });
 $("mcsLoadBtn").addEventListener("click", mcsLoadWithStatus);
+var mcsImportBtnEl = $("mcsImportBtn");
+if (mcsImportBtnEl) mcsImportBtnEl.addEventListener("click", function(){ var f = $("mcsImportFile"); if (f) f.click(); });
+var mcsImportFileEl = $("mcsImportFile");
+if (mcsImportFileEl) mcsImportFileEl.addEventListener("change", function(){ if (mcsImportFileEl.files && mcsImportFileEl.files[0]) importMcsFile(mcsImportFileEl.files[0]); mcsImportFileEl.value = ""; });
 var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
   if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, relay address, and MyComicShop feed stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
@@ -1922,9 +1959,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-29.2";
+var APP_VERSION = "2026-11-30";
 var WHATS_NEW = [
-  "New: if you have a personal MyComicShop feed (Settings), your MyComicShop want list and purchases now show in the app."
+  "New: you can now import a MyComicShop lists file in Settings — your want list and purchases, stored only on your device."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
