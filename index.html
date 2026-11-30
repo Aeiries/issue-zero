@@ -869,18 +869,37 @@ function metronUrl(path, params){
   Object.keys(params || {}).forEach(function(k){ if (params[k] !== undefined && params[k] !== null && params[k] !== "") qs.push(k + "=" + encodeURIComponent(params[k])); });
   return relayBase() + "/metron" + path + (qs.length ? "?" + qs.join("&") : "");
 }
+/* Batch pacing: while the MyComicShop "Add all" batch runs, Metron
+   requests are spaced at least BATCH_PACE_MS apart — Metron allows
+   about 20 requests a minute — so a big batch stays under the limit
+   instead of tripping it on the second or third lookup. Outside the
+   batch this is a no-op, and the 429 stop in the batch stays as a
+   backstop. */
+var BATCH_PACE_MS = 3250;
+var batchPacingOn = false;
+var batchLastMetronAt = 0;
+function batchPaceWait(){
+  if (!batchPacingOn) return Promise.resolve();
+  var now = Date.now();
+  var wait = batchLastMetronAt ? Math.max(0, BATCH_PACE_MS - (now - batchLastMetronAt)) : 0;
+  batchLastMetronAt = now + wait;
+  if (!wait) return Promise.resolve();
+  return new Promise(function(res){ setTimeout(res, wait); });
+}
 function metronFetch(path, params){
   if (!relayBase()){ var nr = new Error(METRON_NO_RELAY_MSG); nr.noRelay = true; return Promise.reject(nr); }
   if (!hasMetronCreds()){ var nc = new Error(METRON_NO_CREDS_MSG); nc.noCreds = true; return Promise.reject(nc); }
-  return fetchWithTimeout(metronUrl(path, params), { headers: { "Authorization": metronAuthHeader(), "Accept": "application/json" } }, 10000).then(function(r){
-    if (r.status === 401 || r.status === 403){ var ae = new Error("Metron didn't accept that login"); ae.authFailed = true; throw ae; }
-    if (r.status === 429){ var re = new Error("Metron rate limit"); re.rateLimited = true; throw re; }
-    if (!r.ok){ var e = new Error("Metron returned HTTP " + r.status); throw e; }
-    return r.json();
-  }).then(function(j){
-    if (j && Array.isArray(j.results)) return j.results;
-    if (Array.isArray(j)) return j;
-    return j ? [j] : [];
+  return batchPaceWait().then(function(){
+    return fetchWithTimeout(metronUrl(path, params), { headers: { "Authorization": metronAuthHeader(), "Accept": "application/json" } }, 10000).then(function(r){
+      if (r.status === 401 || r.status === 403){ var ae = new Error("Metron didn't accept that login"); ae.authFailed = true; throw ae; }
+      if (r.status === 429){ var re = new Error("Metron rate limit"); re.rateLimited = true; throw re; }
+      if (!r.ok){ var e = new Error("Metron returned HTTP " + r.status); throw e; }
+      return r.json();
+    }).then(function(j){
+      if (j && Array.isArray(j.results)) return j.results;
+      if (Array.isArray(j)) return j;
+      return j ? [j] : [];
+    });
   }).catch(function(err){
     if (err && err.name === "AbortError"){ var te = new Error("Metron took too long to answer — check your connection and try again."); te.timedOut = true; throw te; }
     if (err && (err.rateLimited || err.authFailed || err.noRelay || err.noCreds || err.timedOut)) throw err;
@@ -1772,8 +1791,12 @@ function renderMcs(){
    {status:"failed"} | {status:"ratelimited"} (batch mode only: on a
    Metron rate limit the comic is NOT added, so the batch can stop and
    leave it for a later run). In single mode a rate limit still adds the
-   comic without a cover, exactly as before. */
-function mcsAddOnePurchase(p, batch){
+   comic without a cover, exactly as before. In batch mode the caller
+   also passes a batchCtx whose hints map carries series matches already
+   resolved during this batch, and metronFetch paces the batch's Metron
+   requests (see batchPaceWait) so the limit isn't tripped in the first
+   place. */
+function mcsAddOnePurchase(p, batch, batchCtx){
   if (!p || !p.series) return Promise.resolve({ status: "failed" });
   if (mcsInCollection(p.series, p.issue)) return Promise.resolve({ status: "duplicate" });
   var comic = {
@@ -1796,9 +1819,25 @@ function mcsAddOnePurchase(p, batch){
   if (cached){ comic.cover = cached; return Promise.resolve(pushIt(" — cover reused from your collection")); }
   if (hasMetronCreds() && usingRelay()){
     var yearHint = parseInt(comic.year, 10); if (isNaN(yearHint)) yearHint = null;
-    return metronFindMatches(comic.series, comic.issue, yearHint).then(function(matches){
-      var m = metronPickMatch(matches, yearHint);
+    /* Batch only: if an earlier purchase in this batch already resolved
+       this series to a Metron volume, search by that volume's canonical
+       name and start year — consecutive issues of the same run then match
+       on the first try instead of paying for a looser search each time. */
+    var lookupSeries = comic.series, lookupYear = yearHint;
+    if (batch && batchCtx){
+      var hint = batchCtx.hints[normName(comic.series)];
+      if (hint && (hint.year == null || lookupYear == null || hint.year === lookupYear)){
+        lookupSeries = hint.name;
+        if (hint.year != null) lookupYear = hint.year;
+      }
+    }
+    return metronFindMatches(lookupSeries, comic.issue, lookupYear).then(function(matches){
+      var m = metronPickMatch(matches, lookupYear);
       if (m){
+        if (batch && batchCtx && m.volume.name){
+          var matchedYear = parseInt(m.volume.start_year, 10);
+          batchCtx.hints[normName(comic.series)] = { name: m.volume.name, year: isNaN(matchedYear) ? lookupYear : matchedYear };
+        }
         var img = m.issue.image ? (m.issue.image.original_url || m.issue.image.medium_url || m.issue.image.small_url || "") : "";
         if (img){ comic.cover = img; cacheCover(comic.series, comic.issue, img); }
         if (m.volume.publisher && m.volume.publisher.name) comic.publisher = m.volume.publisher.name;
@@ -1845,6 +1884,9 @@ function mcsAddAllPurchases(btn){
   var buys = mcsList("purchases");
   if (!buys.length) return;
   mcsAddAllRunning = true;
+  batchPacingOn = true;
+  batchLastMetronAt = 0;
+  var batchCtx = { hints: {} };
   var statusEl = $("mcsAddAllStatus");
   var total = buys.length;
   var added = 0, skipped = 0, failed = 0, done = 0, rateStopped = false;
@@ -1852,9 +1894,8 @@ function mcsAddAllPurchases(btn){
   if (area) area.querySelectorAll("[data-mcs-add]").forEach(function(b){ b.disabled = true; });
   if (btn){ btn.disabled = true; btn.style.opacity = ".55"; }
   var setProgress = function(){
-    var msg = "Adding purchases… " + done + " of " + total;
-    if (btn) btn.textContent = msg;
-    if (statusEl) statusEl.textContent = msg;
+    if (btn) btn.textContent = "Adding purchases… " + done + " of " + total;
+    if (statusEl) statusEl.textContent = "Adding purchases… " + done + " of " + total + " — pacing lookups to stay under Metron's rate limit; this can take a few minutes for a big list, keep the app open.";
   };
   setProgress();
   var step = function(i){
@@ -1867,7 +1908,7 @@ function mcsAddAllPurchases(btn){
     };
     if (!p || !p.series){ failed++; advance(); return; }
     if (mcsInCollection(p.series, p.issue)){ skipped++; advance(); return; }
-    mcsAddOnePurchase(p, true).then(function(res){
+    mcsAddOnePurchase(p, true, batchCtx).then(function(res){
       if (res.status === "added") added++;
       else if (res.status === "duplicate") skipped++;
       else if (res.status === "ratelimited"){ rateStopped = true; finishBatch(); return; }
@@ -1877,6 +1918,7 @@ function mcsAddAllPurchases(btn){
   };
   var finishBatch = function(){
     mcsAddAllRunning = false;
+    batchPacingOn = false;
     renderAll();
     var parts = [];
     parts.push(added + (added === 1 ? " purchase" : " purchases") + " added to your collection");
@@ -2042,9 +2084,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.1";
+var APP_VERSION = "2026-11-30.2";
 var WHATS_NEW = [
-  "New: an Add all button on MyComicShop purchases — bring a whole order into your collection in one tap."
+  "Add all now paces itself to stay under Metron's rate limit — one tap brings in the whole list; a big list takes a few minutes."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
