@@ -918,8 +918,15 @@ function metronImageUrl(raw){
   if (!raw) return "";
   var img = raw.image;
   if (!img) return "";
-  if (typeof img === "string") return img;
-  return img.original_url || img.medium_url || img.small_url || img.url || "";
+  var url = "";
+  if (typeof img === "string") url = img;
+  else url = img.original_url || img.medium_url || img.small_url || img.url || "";
+  /* An http:// cover URL is blocked as mixed content when the app itself
+     is served over https, so the load test in tryImage() would reject a
+     cover that actually exists. Upgrade the scheme — Metron serves the
+     same file over https. */
+  if (url.indexOf("http://") === 0) url = "https://" + url.slice(7);
+  return url;
 }
 function mapMetronIssue(raw){
   var seriesObj = raw.series || {};
@@ -936,27 +943,90 @@ function mapMetronIssue(raw){
   var vol = { id: seriesId, name: seriesName, start_year: yearBegan ? String(yearBegan) : "", publisher: pubName ? { name: pubName } : null, count_of_issues: seriesObj.issue_count || seriesObj.count_of_issues || 0 };
   return { volume: vol, issue: iss, _mid: uid(), _raw: raw };
 }
+/* MyComicShop prints an issue number with the variant/edition code glued
+   on — "1A", "1A.D", "22.NOWA", "10-AIA" — while Metron numbers the issue
+   plainly ("1", "22", "10") and files the variant separately. Records
+   added from the purchases list carry the glued-on form, so sending it
+   to Metron verbatim (or comparing it verbatim) can never match.
+   baseIssueNumber() pulls the plain number back out; a value with no
+   leading digits is returned unchanged. */
+function baseIssueNumber(issue){
+  var s = String(issue == null ? "" : issue).trim();
+  var m = s.match(/^(\d+(?:\.\d+)?)/);
+  return m ? m[1] : s;
+}
+/* Name forms to try against Metron's server-side series_name filter,
+   most specific first: the name as stored; the name with punctuation
+   flattened (MyComicShop drops the colon in "Age of Apocalypse: The
+   Chosen", which breaks a plain substring filter); hyphen-gap forms —
+   Metron hyphenates names MyComicShop prints open ("All-New X-Men" vs
+   the stored "All New X-Men"), so hyphenate one word gap at a time;
+   then progressively shorter prefixes — a shorter query is a substring
+   of Metron's punctuated name even when the full stored name is not.
+   Candidates are always filtered against the FULL stored name
+   client-side (see metronFindMatches), so a loose query name can't
+   pull in the wrong series. */
+function metronSeriesNameVariants(series){
+  var raw = String(series || "").trim();
+  var out = [];
+  function add(s){ s = String(s || "").replace(/\s+/g, " ").trim(); if (s && out.indexOf(s) === -1) out.push(s); }
+  add(raw);
+  add(raw.replace(/[^a-zA-Z0-9 ]+/g, " "));
+  var words = raw.split(/\s+/).filter(Boolean);
+  var prefs = [], gaps = [], n, g, parts;
+  for (n = words.length - 1; n >= 2; n--) prefs.push(words.slice(0, n).join(" "));
+  for (g = 0; g < words.length - 1; g++){
+    parts = words.slice();
+    parts[g] = parts[g] + "-" + parts[g + 1];
+    parts.splice(g + 1, 1);
+    gaps.push(parts.join(" "));
+  }
+  /* Interleave prefixes and hyphen-gap forms so neither family can push
+     the other past the cap before it gets a turn. */
+  for (var k = 0; k < Math.max(prefs.length, gaps.length); k++){
+    if (prefs[k]) add(prefs[k]);
+    if (gaps[k]) add(gaps[k]);
+  }
+  return out.slice(0, 7);
+}
 function metronFindMatches(series, issue, yearHint){
-  var params = { series_name: series, number: issue, page_size: 20 };
-  if (yearHint) params.series_year_began = yearHint;
-  return metronFetch("/api/issue/", params).then(function(results){
-    var all = (results || []).map(mapMetronIssue);
-    var qn = normName(series);
-    var matches = all.filter(function(m){
-      if (String(m.issue.issue_number).toLowerCase() !== String(issue).toLowerCase()) return false;
-      if (!m.volume.name) return true;
-      var vn = normName(m.volume.name);
-      return vn === qn || vn.indexOf(qn) === 0 || qn.indexOf(vn) === 0 || vn.indexOf(qn) !== -1 || !qn;
-    });
-    /* If the year-filtered query found nothing, retry without the year so a wrong hint doesn't hide the comic, then rank by closeness. */
-    if (!matches.length && yearHint){
-      return metronFetch("/api/issue/", { series_name: series, number: issue, page_size: 20 }).then(function(r2){
-        var m2 = (r2 || []).map(mapMetronIssue).filter(function(m){ return String(m.issue.issue_number).toLowerCase() === String(issue).toLowerCase(); });
-        return sortMetronMatches(m2, yearHint);
+  var num = baseIssueNumber(issue);
+  var origIssue = String(issue == null ? "" : issue).trim().toLowerCase();
+  var qn = normName(series);
+  function runQuery(name, yr){
+    var params = { series_name: name, number: num, page_size: 20 };
+    if (yr) params.series_year_began = yr;
+    return metronFetch("/api/issue/", params).then(function(results){
+      var all = (results || []).map(mapMetronIssue);
+      return all.filter(function(m){
+        var mn = String(m.issue.issue_number).toLowerCase();
+        if (mn !== String(num).toLowerCase() && mn !== origIssue) return false;
+        if (!m.volume.name) return true;
+        var vn = normName(m.volume.name);
+        return vn === qn || vn.indexOf(qn) === 0 || qn.indexOf(vn) === 0 || vn.indexOf(qn) !== -1 || !qn;
       });
-    }
-    return sortMetronMatches(matches, yearHint);
+    });
+  }
+  /* Attempts, cheapest first: stored name with the year hint, stored name
+     without it (a wrong hint must not hide the comic), then the alternate
+     name forms without a year. Stops at the first attempt that matches;
+     a rejection (rate limit, auth, relay failure) aborts the whole
+     lookup instead of burning more attempts. */
+  var names = metronSeriesNameVariants(series);
+  var attempts = [];
+  if (names.length){
+    attempts.push({ name: names[0], yr: yearHint || null });
+    if (yearHint) attempts.push({ name: names[0], yr: null });
+    for (var i = 1; i < names.length; i++) attempts.push({ name: names[i], yr: null });
+  }
+  var chain = Promise.resolve([]);
+  attempts.forEach(function(a){
+    chain = chain.then(function(found){
+      if (found.length) return found;
+      return runQuery(a.name, a.yr);
+    });
   });
+  return chain.then(function(matches){ return sortMetronMatches(matches, yearHint); });
 }
 function sortMetronMatches(matches, yearHint){
   matches.sort(function(a,b){
@@ -1019,6 +1089,8 @@ function resolveCoverChain(opts){
       return metronCoverViaSearch(series, issue, yearHint, opts.barcode).then(function(mt){
         if (mt && mt.url) return { url: mt.url, source: "metron", rateLimited: false, mt: mt };
         if (mt && mt.rateLimited) return { url: "", source: "", rateLimited: true, limitedSource: "Metron" };
+        if (mt && mt.matchedNoCover) return { url: "", source: "", rateLimited: false, matchedNoCover: true };
+        if (mt && mt.noMatch) return { url: "", source: "", rateLimited: false, noMatch: true };
         return { url: "", source: "", rateLimited: false };
       });
     });
@@ -1161,7 +1233,11 @@ function metronCoverViaSearch(series, issue, yearHint, barcode){
     if (!series || !issue) return null;
     return metronFindMatches(series, issue, yearHint).then(function(matches){
       var m = metronPickMatch(matches, yearHint);
-      return tryImage(m);
+      /* Distinguish "Metron has no such issue" from "found it, but the
+         cover image is missing or wouldn't load" so the fetch-covers
+         summary can say which problem each comic actually hit. */
+      if (!m) return { noMatch: true };
+      return tryImage(m).then(function(img){ return img || { matchedNoCover: true }; });
     });
   }).catch(function(err){
     if (err && err.rateLimited) return { rateLimited: true };
@@ -1598,7 +1674,12 @@ if ("BarcodeDetector" in window) scanResolveFormats();
    triggers — UPC lookup, series+number fallback, retries — starts at
    least BATCH_PACE_MS after the previous one and stays under Metron's
    20-requests-a-minute limit. Non-Metron steps (collection cache,
-   barcode catalog) get no added delay. */
+   barcode catalog) get no added delay. The Metron step matches the way
+   purchase records are actually stored: MyComicShop issue strings carry
+   variant codes ("1A", "22.NOWA") and unpunctuated series names, so
+   metronFindMatches normalizes both before asking (see baseIssueNumber
+   and metronSeriesNameVariants) — without that, every purchase record
+   missed on Metron and the walk reported 0 fetched. */
 var fetchCoversRunning = false, fetchCoversStop = false;
 function setFetchStatus(msg){
   var a = $("fetchCoversStatus"); if (a) a.textContent = msg;
@@ -1619,7 +1700,7 @@ function fetchMissingCovers(){
   batchLastMetronAt = 0;
   $("stopFetchCoversBtn").classList.remove("hidden");
   renderStats();
-  var total = missing.length, fixed = 0, idx = 0;
+  var total = missing.length, fixed = 0, idx = 0, noMatch = 0, noCover = 0;
   function finish(msg){
     fetchCoversRunning = false;
     batchPacingOn = false;
@@ -1628,7 +1709,18 @@ function fetchMissingCovers(){
   }
   function step(){
     if (fetchCoversStop){ finish("Stopped — added covers to " + fixed + " of " + total + ". " + (total - idx) + " still missing; run Fetch missing covers again any time to pick up where this left off."); return; }
-    if (idx >= missing.length){ finish("Done — added covers to " + fixed + " of " + total + " comics." + (total - fixed > 0 ? " " + (total - fixed) + " still missing (no source had a cover that loads) — running it again later retries just those." : "")); return; }
+    if (idx >= missing.length){
+      var left = total - fixed, why = "";
+      if (left > 0){
+        var bits = [];
+        if (noMatch) bits.push(noMatch + " couldn't be matched on Metron by series and issue");
+        if (noCover) bits.push(noCover + " matched on Metron, but the cover image wouldn't load");
+        if (!bits.length) bits.push("no source had a cover that loads");
+        why = " " + left + " still missing — " + bits.join("; ") + ". Running it again later retries just those.";
+      }
+      finish("Done — added covers to " + fixed + " of " + total + " comics." + why);
+      return;
+    }
     var target = missing[idx];
     var live = comics.filter(function(x){ return x.id === target.id; })[0];
     if (!live || live.cover){ idx++; step(); return; }
@@ -1643,6 +1735,8 @@ function fetchMissingCovers(){
         save("iz_comics", comics); renderAll();
         setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + " checked, " + fixed + " covers added (latest from " + bcSourceName(res.source) + "). Pacing lookups to stay under Metron's rate limit — this can take a few minutes when many covers are missing, keep the app open.");
       }
+      else if (res.noMatch) noMatch++;
+      else if (res.matchedNoCover) noCover++;
       idx++;
       if (idx < missing.length && !fetchCoversStop) sleepMs(1200).then(step); else step();
     });
@@ -2092,9 +2186,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.3";
+var APP_VERSION = "2026-11-30.4";
 var WHATS_NEW = [
-  "Fetch missing covers now paces itself to stay under Metron's rate limit too."
+  "Fixed Fetch missing covers finding nothing for comics added from your MyComicShop purchases: it now matches Metron the way those comics are stored — issue numbers with variant codes glued on (1A, 22.NOWA) and series names without colons or hyphens — and the end-of-run summary now says how many couldn't be matched versus matched without a loadable cover."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
