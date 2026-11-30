@@ -1032,6 +1032,29 @@ function baseIssueNumber(issue){
   var m = s.match(/^(\d+(?:\.\d+)?)/);
   return m ? m[1] : s;
 }
+/* Every number form worth asking Metron for, most likely first: the
+   plain number ("22"); a dotted suffix with its trailing variant
+   letter peeled off ("22.NOWA" → "22.NOW") — Marvel printed a run of
+   issues with the branding in the number itself (the All-New Marvel
+   NOW! ".NOW" issues, solicited and cataloged as e.g. "22.NOW"), and
+   MyComicShop glues its cover letter straight onto that, so neither
+   the plain number nor the full stored string is the catalog number;
+   the dotted suffix as stored ("22.NOW"); and finally the full stored
+   string. Metron's number filter matches its stored number exactly,
+   so a form that was never asked for can never match — while the
+   client-side check (issueNumOk in metronFindMatches) already accepts
+   any of these forms as the same issue via baseIssueNumber. */
+function issueNumberCandidates(issue){
+  var s = String(issue == null ? "" : issue).trim();
+  var out = [];
+  function add(v){ v = String(v || "").trim(); if (v && out.indexOf(v) === -1) out.push(v); }
+  add(baseIssueNumber(s));
+  var m = s.match(/^(\d+\.[A-Za-z]{3,}?)[A-Za-z]$/);
+  if (m) add(m[1]);
+  if (/^\d+\.[A-Za-z]+$/.test(s)) add(s);
+  add(s);
+  return out;
+}
 /* Name comparison for matching: like normName, but "&" and "and" count
    as the same word (both drop out). Metron prints "Gambit & The
    X-Ternals" where MyComicShop prints "Gambit and the X-Ternals" —
@@ -1226,12 +1249,28 @@ function metronFindViaSeries(series, issue, yearHint, issueNumOk){
       return 0;
     });
     var picked = seriesList.slice(0, 2);
+    var numCands = issueNumberCandidates(issue);
     var out = Promise.resolve([]);
     picked.forEach(function(s){
       out = out.then(function(acc){
         if (acc.length) return acc;
-        return metronFetch("/api/issue/", { series: s.id, number: num, page_size: 20 }).then(function(results){
-          var ms = (results || []).map(mapMetronIssue).filter(function(m){ return issueNumOk(m.issue.issue_number); });
+        /* Ask for the issue under each candidate number in turn —
+           Metron's number filter is an exact match on its stored
+           number, which for branded issues is the printed form
+           ("22.NOW"), not the plain number ("22"). */
+        var q = Promise.resolve([]);
+        numCands.forEach(function(cand){
+          q = q.then(function(found){
+            if (found.length) return found;
+            return metronFetch("/api/issue/", { series: s.id, number: cand, page_size: 20 }).then(function(results){
+              return (results || []).map(mapMetronIssue).filter(function(m){ return issueNumOk(m.issue.issue_number); });
+            }).catch(function(err){
+              if (err && (err.rateLimited || err.authFailed)) throw err;
+              return [];
+            });
+          });
+        });
+        return q.then(function(ms){
           if (ms.length) return ms;
           /* A collected edition is often filed as one unnumbered
              volume — if this series has exactly one issue, that's
@@ -1246,10 +1285,17 @@ function metronFindViaSeries(series, issue, yearHint, issueNumOk){
               return am.length === 1 ? am : [];
             }).catch(function(){ return []; });
           }
-          return [];
-        }).catch(function(err){
-          if (err && (err.rateLimited || err.authFailed)) throw err;
-          return [];
+          /* Final fallback: pull the series' issue list with no
+             number filter at all and match on this side. Whatever
+             spelling Metron filed the number under, the client-side
+             check recognizes it — a server-side exact-match filter
+             can no longer hide the issue completely. */
+          return metronFetch("/api/issue/", { series: s.id, page_size: 100 }).then(function(all){
+            return (all || []).map(mapMetronIssue).filter(function(m){ return issueNumOk(m.issue.issue_number); });
+          }).catch(function(err){
+            if (err && (err.rateLimited || err.authFailed)) throw err;
+            return [];
+          });
         });
       });
     });
@@ -2521,9 +2567,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.7";
+var APP_VERSION = "2026-11-30.8";
 var WHATS_NEW = [
-  "Cover matching fixed for the last stubborn titles: series Metron lists with an “&” (Gambit & The X-Ternals), variant-coded issue numbers like 22.NOWA, and the Age of Apocalypse trades — Metron files those as “X-Men: Age of Apocalypse Vol. 1 - Alpha” and “Vol. 2 - Reign”, and the lookup now reaches those titles and picks the right volume. Run Fetch missing covers again to pick them up — and if any are still missing, the result now names them."
+  "One more cover-matching fix, aimed at All New X-Men #22.NOWA: that issue was printed and cataloged as “22.NOW” (its All-New Marvel NOW! branding is part of the number), so asking Metron for plain #22 could never match it. The lookup now also asks under the printed “.NOW” number — and if a number search still comes up empty, it scans the series' own issue list and matches the number on this side. Run Fetch missing covers again to pick it up."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
