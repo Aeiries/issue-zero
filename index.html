@@ -1745,7 +1745,10 @@ function renderMcs(){
   }).join("");
   html += "</section>";
   var buys = mcsList("purchases");
-  html += '<section class="mcs-sec"><div class="mcs-head"><h3>MyComicShop Purchases</h3></div>';
+  html += '<section class="mcs-sec"><div class="mcs-head"><h3>MyComicShop Purchases</h3>'
+    + (buys.length ? '<button class="btn small red" type="button" id="mcsAddAllBtn" style="margin-left:auto">Add all to collection</button>' : "")
+    + "</div>"
+    + (buys.length ? '<p class="status-msg" id="mcsAddAllStatus" role="status"></p>' : "");
   if (!buys.length) html += '<p class="mcs-note">No MyComicShop purchases in the feed yet.</p>';
   html += buys.map(function(p, i){
     var title = esc(p.series || "") + (p.issue ? " #" + esc(p.issue) : "") + (p.year ? " (" + esc(p.year) + ")" : "");
@@ -1759,11 +1762,20 @@ function renderMcs(){
   html += "</section>";
   area.innerHTML = html;
   area.querySelectorAll("[data-mcs-add]").forEach(function(b){ b.addEventListener("click", function(){ mcsAddPurchase(parseInt(b.getAttribute("data-mcs-add"), 10), b); }); });
+  var addAllBtn = $("mcsAddAllBtn");
+  if (addAllBtn) addAllBtn.addEventListener("click", function(){ mcsAddAllPurchases(addAllBtn); });
 }
-function mcsAddPurchase(idx, btn){
-  var p = mcsList("purchases")[idx]; if (!p || !p.series) return;
-  if (mcsInCollection(p.series, p.issue)){ toast(p.series + " #" + (p.issue || "") + " is already in your collection."); renderMcs(); return; }
-  if (btn){ btn.disabled = true; btn.textContent = "Adding…"; }
+/* Adds one purchase to the collection, following the same steps as the
+   single Add to collection button: duplicate check first, reuse a cover
+   already in the collection, otherwise look the cover up on Metron.
+   Resolves to {status:"added", coverNote} | {status:"duplicate"} |
+   {status:"failed"} | {status:"ratelimited"} (batch mode only: on a
+   Metron rate limit the comic is NOT added, so the batch can stop and
+   leave it for a later run). In single mode a rate limit still adds the
+   comic without a cover, exactly as before. */
+function mcsAddOnePurchase(p, batch){
+  if (!p || !p.series) return Promise.resolve({ status: "failed" });
+  if (mcsInCollection(p.series, p.issue)) return Promise.resolve({ status: "duplicate" });
   var comic = {
     id: uid(), addedAt: Date.now(),
     series: String(p.series), issue: String(p.issue == null ? "" : p.issue),
@@ -1774,18 +1786,17 @@ function mcsAddPurchase(idx, btn){
     notes: p.order ? "Bought from MyComicShop — order " + p.order + (p.date ? ", " + mcsDateLabel(p.date) : "") + "." : "Bought from MyComicShop.",
     cover: "", volumeId: ""
   };
-  var finish = function(coverNote){
-    if (mcsInCollection(comic.series, comic.issue)){ toast(comic.series + " #" + comic.issue + " is already in your collection."); renderMcs(); return; }
+  var pushIt = function(coverNote){
+    if (mcsInCollection(comic.series, comic.issue)) return { status: "duplicate" };
     comics.push(comic);
     save("iz_comics", comics);
-    renderAll();
-    toast(comic.series + " #" + comic.issue + " added to your collection" + coverNote + ".");
+    return { status: "added", coverNote: coverNote };
   };
   var cached = cachedCoverFor(comic.series, comic.issue);
-  if (cached){ comic.cover = cached; finish(" — cover reused from your collection"); return; }
+  if (cached){ comic.cover = cached; return Promise.resolve(pushIt(" — cover reused from your collection")); }
   if (hasMetronCreds() && usingRelay()){
     var yearHint = parseInt(comic.year, 10); if (isNaN(yearHint)) yearHint = null;
-    metronFindMatches(comic.series, comic.issue, yearHint).then(function(matches){
+    return metronFindMatches(comic.series, comic.issue, yearHint).then(function(matches){
       var m = metronPickMatch(matches, yearHint);
       if (m){
         var img = m.issue.image ? (m.issue.image.original_url || m.issue.image.medium_url || m.issue.image.small_url || "") : "";
@@ -1795,17 +1806,89 @@ function mcsAddPurchase(idx, btn){
         if (yr) comic.year = yr;
         if (m.volume.name) comic.series = m.volume.name;
         if (m.volume.id) comic.volumeId = String(m.volume.id);
-        finish(img ? " — cover fetched from Metron" : " (no cover found on Metron)");
-      } else {
-        finish(" (no match found on Metron for the cover)");
+        return pushIt(img ? " — cover fetched from Metron" : " (no cover found on Metron)");
       }
+      return pushIt(" (no match found on Metron for the cover)");
     }).catch(function(err){
-      if (err && err.rateLimited) finish(" — added without a cover; Metron is rate-limiting right now, use Fetch missing covers later");
-      else finish(" — added without a cover; the Metron lookup didn't go through");
+      if (err && err.rateLimited){
+        if (batch) return { status: "ratelimited" };
+        return pushIt(" — added without a cover; Metron is rate-limiting right now, use Fetch missing covers later");
+      }
+      return pushIt(" — added without a cover; the Metron lookup didn't go through");
     });
-  } else {
-    finish(" — add your Metron login in Settings to fetch its cover, or use Fetch missing covers later");
   }
+  return Promise.resolve(pushIt(" — add your Metron login in Settings to fetch its cover, or use Fetch missing covers later"));
+}
+function mcsAddPurchase(idx, btn){
+  var p = mcsList("purchases")[idx]; if (!p || !p.series) return;
+  if (mcsInCollection(p.series, p.issue)){ toast(p.series + " #" + (p.issue || "") + " is already in your collection."); renderMcs(); return; }
+  if (btn){ btn.disabled = true; btn.textContent = "Adding…"; }
+  mcsAddOnePurchase(p, false).then(function(res){
+    if (res.status === "added"){
+      renderAll();
+      toast(p.series + " #" + (p.issue || "") + " added to your collection" + (res.coverNote || "") + ".");
+    } else if (res.status === "duplicate"){
+      toast(p.series + " #" + (p.issue || "") + " is already in your collection.");
+      renderMcs();
+    } else {
+      if (btn){ btn.disabled = false; btn.textContent = "Add to collection"; }
+      toast("That purchase couldn't be added.");
+    }
+  }).catch(function(){
+    if (btn){ btn.disabled = false; btn.textContent = "Add to collection"; }
+    toast("That purchase couldn't be added.");
+  });
+}
+var mcsAddAllRunning = false;
+function mcsAddAllPurchases(btn){
+  if (mcsAddAllRunning) return;
+  var buys = mcsList("purchases");
+  if (!buys.length) return;
+  mcsAddAllRunning = true;
+  var statusEl = $("mcsAddAllStatus");
+  var total = buys.length;
+  var added = 0, skipped = 0, failed = 0, done = 0, rateStopped = false;
+  var area = $("mcsArea");
+  if (area) area.querySelectorAll("[data-mcs-add]").forEach(function(b){ b.disabled = true; });
+  if (btn){ btn.disabled = true; btn.style.opacity = ".55"; }
+  var setProgress = function(){
+    var msg = "Adding purchases… " + done + " of " + total;
+    if (btn) btn.textContent = msg;
+    if (statusEl) statusEl.textContent = msg;
+  };
+  setProgress();
+  var step = function(i){
+    if (i >= total || rateStopped){ finishBatch(); return; }
+    var p = buys[i];
+    var advance = function(){
+      done++;
+      setProgress();
+      step(i + 1);
+    };
+    if (!p || !p.series){ failed++; advance(); return; }
+    if (mcsInCollection(p.series, p.issue)){ skipped++; advance(); return; }
+    mcsAddOnePurchase(p, true).then(function(res){
+      if (res.status === "added") added++;
+      else if (res.status === "duplicate") skipped++;
+      else if (res.status === "ratelimited"){ rateStopped = true; finishBatch(); return; }
+      else failed++;
+      advance();
+    }).catch(function(){ failed++; advance(); });
+  };
+  var finishBatch = function(){
+    mcsAddAllRunning = false;
+    renderAll();
+    var parts = [];
+    parts.push(added + (added === 1 ? " purchase" : " purchases") + " added to your collection");
+    if (skipped) parts.push(skipped + (skipped === 1 ? " was" : " were") + " already in your collection");
+    if (failed) parts.push(failed + " couldn't be added");
+    var summary = parts.join(" · ") + ".";
+    if (rateStopped) summary += " Metron started rate-limiting cover lookups, so adding stopped there — tap Add all again later to bring in the rest.";
+    var st = $("mcsAddAllStatus");
+    if (st){ st.textContent = summary; st.className = "status-msg " + (rateStopped || failed ? "err" : "ok"); }
+    toast(summary);
+  };
+  step(0);
 }
 function persistMcsFeedFromInput(){
   var inp = $("mcsFeedInput");
@@ -1959,9 +2042,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30";
+var APP_VERSION = "2026-11-30.1";
 var WHATS_NEW = [
-  "New: you can now import a MyComicShop lists file in Settings — your want list and purchases, stored only on your device."
+  "New: an Add all button on MyComicShop purchases — bring a whole order into your collection in one tap."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
