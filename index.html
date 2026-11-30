@@ -869,12 +869,12 @@ function metronUrl(path, params){
   Object.keys(params || {}).forEach(function(k){ if (params[k] !== undefined && params[k] !== null && params[k] !== "") qs.push(k + "=" + encodeURIComponent(params[k])); });
   return relayBase() + "/metron" + path + (qs.length ? "?" + qs.join("&") : "");
 }
-/* Batch pacing: while the MyComicShop "Add all" batch runs, Metron
-   requests are spaced at least BATCH_PACE_MS apart — Metron allows
-   about 20 requests a minute — so a big batch stays under the limit
-   instead of tripping it on the second or third lookup. Outside the
-   batch this is a no-op, and the 429 stop in the batch stays as a
-   backstop. */
+/* Batch pacing: while a batch run is active — the MyComicShop
+   "Add all" batch or a "Fetch missing covers" walk — Metron requests
+   are spaced at least BATCH_PACE_MS apart — Metron allows about 20
+   requests a minute — so a big run stays under the limit instead of
+   tripping it on the second or third lookup. Outside a batch run this
+   is a no-op, and the 429 stop in each run stays as a backstop. */
 var BATCH_PACE_MS = 3250;
 var batchPacingOn = false;
 var batchLastMetronAt = 0;
@@ -1593,7 +1593,12 @@ if ("BarcodeDetector" in window) scanResolveFormats();
    → Metron for each. Every cover that lands is saved immediately, so
    the walk is resumable: running it again only retries comics still
    missing covers. If a source reports rate limiting, the walk stops and
-   says so, leaving the rest for later. */
+   says so, leaving the rest for later. While the walk runs, the same
+   batch pacing gate as "Add all" is on, so every Metron request it
+   triggers — UPC lookup, series+number fallback, retries — starts at
+   least BATCH_PACE_MS after the previous one and stays under Metron's
+   20-requests-a-minute limit. Non-Metron steps (collection cache,
+   barcode catalog) get no added delay. */
 var fetchCoversRunning = false, fetchCoversStop = false;
 function setFetchStatus(msg){
   var a = $("fetchCoversStatus"); if (a) a.textContent = msg;
@@ -1610,11 +1615,14 @@ function fetchMissingCovers(){
     return;
   }
   fetchCoversRunning = true; fetchCoversStop = false;
+  batchPacingOn = true;
+  batchLastMetronAt = 0;
   $("stopFetchCoversBtn").classList.remove("hidden");
   renderStats();
   var total = missing.length, fixed = 0, idx = 0;
   function finish(msg){
     fetchCoversRunning = false;
+    batchPacingOn = false;
     $("stopFetchCoversBtn").classList.add("hidden");
     save("iz_comics", comics); renderAll(); setFetchStatus(msg);
   }
@@ -1624,7 +1632,7 @@ function fetchMissingCovers(){
     var target = missing[idx];
     var live = comics.filter(function(x){ return x.id === target.id; })[0];
     if (!live || live.cover){ idx++; step(); return; }
-    setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + ": " + live.series + " #" + live.issue + "…");
+    setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + ": " + live.series + " #" + live.issue + "… Pacing lookups to stay under Metron's rate limit — this can take a few minutes when many covers are missing, keep the app open.");
     resolveCoverChain({ series: live.series, issue: live.issue, year: live.year, barcode: live.barcode }).then(function(res){
       if (res.rateLimited && !res.url){
         finish("Stopped — " + (res.limitedSource || "A cover source") + " is limiting lookups right now, so covers are paused. Added covers to " + fixed + " of " + total + "; " + (total - idx) + " still missing. Wait a while, then run Fetch missing covers again — it picks up where this left off.");
@@ -1633,7 +1641,7 @@ function fetchMissingCovers(){
       if (res.url){
         live.cover = res.url; cacheCover(live.series, live.issue, res.url); fixed++;
         save("iz_comics", comics); renderAll();
-        setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + " checked, " + fixed + " covers added (latest from " + bcSourceName(res.source) + ").");
+        setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + " checked, " + fixed + " covers added (latest from " + bcSourceName(res.source) + "). Pacing lookups to stay under Metron's rate limit — this can take a few minutes when many covers are missing, keep the app open.");
       }
       idx++;
       if (idx < missing.length && !fetchCoversStop) sleepMs(1200).then(step); else step();
@@ -2084,9 +2092,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.2";
+var APP_VERSION = "2026-11-30.3";
 var WHATS_NEW = [
-  "Add all now paces itself to stay under Metron's rate limit — one tap brings in the whole list; a big list takes a few minutes."
+  "Fetch missing covers now paces itself to stay under Metron's rate limit too."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
