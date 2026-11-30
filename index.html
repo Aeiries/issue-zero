@@ -1032,23 +1032,83 @@ function baseIssueNumber(issue){
   var m = s.match(/^(\d+(?:\.\d+)?)/);
   return m ? m[1] : s;
 }
+/* Name comparison for matching: like normName, but "&" and "and" count
+   as the same word (both drop out). Metron prints "Gambit & The
+   X-Ternals" where MyComicShop prints "Gambit and the X-Ternals" —
+   with plain normName those normalize differently ("gambit x ternals"
+   vs "gambit and x ternals"), so every cover for that series was
+   rejected even when Metron returned it. */
+function matchNorm(s){
+  return normName(s).replace(/\band\b/g, " ").replace(/\s+/g, " ").trim();
+}
+function seriesNameMatches(vn, qn){
+  var a = matchNorm(vn), b = matchNorm(qn);
+  if (!a || !b) return true;
+  if (a === b) return true;
+  var short = a.length < b.length ? a : b, long = a.length < b.length ? b : a;
+  if (long.indexOf(short) === 0 && short.length >= long.length * 0.55) return true;
+  /* Shared-leading-words rule: collected editions diverge only in the
+     tail — the stored "X-Men The Age of Apocalypse TPB" vs Metron's
+     "X-Men: Age of Apocalypse Vol. 1: Alpha" share their first five
+     words and differ after that. Require at least two shared leading
+     words covering 70% of the shorter name, so "X-Men Blue" still
+     can't match "X-Men: Gold". */
+  var at = a.split(" "), bt = b.split(" ");
+  var n = Math.min(at.length, bt.length), shared = 0;
+  while (shared < n && at[shared] === bt[shared]) shared++;
+  if (shared < 2) return false;
+  return shared >= Math.ceil(n * 0.7);
+}
+/* Collected editions (trade paperbacks and the like) are filed by
+   Metron as their own series, often as a single unnumbered volume, so
+   they need a different fallback than monthly issues. */
+function isCollectedEdition(series, issue){
+  return /\b(TPB|HC|Hardcover|Omnibus)\b/i.test(String(series || "")) || /-\d*(ST|ND|RD|TH)$/i.test(String(issue || "").trim());
+}
 /* Name forms to try against Metron's server-side series_name filter,
-   most specific first: the name as stored; the name with punctuation
-   flattened (MyComicShop drops the colon in "Age of Apocalypse: The
-   Chosen", which breaks a plain substring filter); hyphen-gap forms —
-   Metron hyphenates names MyComicShop prints open ("All-New X-Men" vs
-   the stored "All New X-Men"), so hyphenate one word gap at a time;
-   then progressively shorter prefixes — a shorter query is a substring
-   of Metron's punctuated name even when the full stored name is not.
-   Candidates are always filtered against the FULL stored name
-   client-side (see metronFindMatches), so a loose query name can't
-   pull in the wrong series. */
+   most specific first: the name as stored; the "&" form (Metron prints
+   "Gambit & The X-Ternals" where MyComicShop prints "Gambit and the
+   X-Ternals", and a substring search for one can never find the other);
+   the name with a trailing format word stripped (MyComicShop appends
+   "TPB" to collected editions Metron files under the plain title);
+   colon forms (Metron punctuates titles MyComicShop prints plain —
+   "X-Men: Age of Apocalypse" vs the stored "X-Men The Age of
+   Apocalypse TPB"); article-dropped forms (Metron drops the "The"
+   MyComicShop keeps — its title is "X-Men: Age of Apocalypse Vol. 1 -
+   Alpha", with no "The" and no "TPB", so neither the stored name nor
+   its colon form is a substring of it; only "X-Men Age of
+   Apocalypse" and "X-Men: Age of Apocalypse" can reach it); the name
+   with punctuation flattened; hyphen-gap
+   forms — Metron hyphenates names MyComicShop prints open ("All-New
+   X-Men" vs the stored "All New X-Men"), so hyphenate one word gap at
+   a time; then progressively shorter prefixes and dropped-leading-word
+   forms — a shorter query is a substring of Metron's name even when
+   the full stored name is not. Candidates are always filtered against
+   the FULL stored name client-side (see metronFindMatches), so a loose
+   query name can't pull in the wrong series. */
 function metronSeriesNameVariants(series){
   var raw = String(series || "").trim();
   var out = [];
   function add(s){ s = String(s || "").replace(/\s+/g, " ").trim(); if (s && out.indexOf(s) === -1) out.push(s); }
   add(raw);
+  if (/\band\b/i.test(raw)) add(raw.replace(/\band\b/gi, "&"));
+  if (raw.indexOf("&") !== -1) add(raw.replace(/&/g, "and"));
+  var base = raw.replace(/\s+(TPB|HC|Hardcover|Trade Paperback|Omnibus)\s*$/i, "").trim();
+  if (base && base !== raw){
+    add(base);
+    if (/\band\b/i.test(base)) add(base.replace(/\band\b/gi, "&"));
+  }
+  function noArticles(nm){ return nm.replace(/\b(the|a|an)\b/gi, " ").replace(/\s+/g, " ").trim(); }
+  var rawNA = noArticles(raw), baseNA = base ? noArticles(base) : "";
+  if (rawNA && rawNA !== raw) add(rawNA);
+  if (baseNA && baseNA !== base && baseNA !== rawNA) add(baseNA);
+  [raw, base, rawNA, baseNA].forEach(function(nm){
+    if (!nm || nm.indexOf(":") !== -1) return;
+    var sp = nm.indexOf(" ");
+    if (sp > 0) add(nm.slice(0, sp) + ": " + nm.slice(sp + 1));
+  });
   add(raw.replace(/[^a-zA-Z0-9 ]+/g, " "));
+  if (base && base !== raw) add(base.replace(/[^a-zA-Z0-9 ]+/g, " "));
   var words = raw.split(/\s+/).filter(Boolean);
   var prefs = [], gaps = [], n, g, parts;
   for (n = words.length - 1; n >= 2; n--) prefs.push(words.slice(0, n).join(" "));
@@ -1064,23 +1124,25 @@ function metronSeriesNameVariants(series){
     if (prefs[k]) add(prefs[k]);
     if (gaps[k]) add(gaps[k]);
   }
-  return out.slice(0, 7);
+  if (words.length >= 4){ add(words.slice(1).join(" ")); add(words.slice(2).join(" ")); }
+  return out.slice(0, 12);
 }
 function metronFindMatches(series, issue, yearHint){
   var num = baseIssueNumber(issue);
   var origIssue = String(issue == null ? "" : issue).trim().toLowerCase();
-  var qn = normName(series);
+  function issueNumOk(mn){
+    mn = String(mn).toLowerCase();
+    return mn === String(num).toLowerCase() || mn === origIssue || baseIssueNumber(mn) === String(num).toLowerCase();
+  }
   function runQuery(name, yr){
     var params = { series_name: name, number: num, page_size: 20 };
     if (yr) params.series_year_began = yr;
     return metronFetch("/api/issue/", params).then(function(results){
       var all = (results || []).map(mapMetronIssue);
       return all.filter(function(m){
-        var mn = String(m.issue.issue_number).toLowerCase();
-        if (mn !== String(num).toLowerCase() && mn !== origIssue) return false;
+        if (!issueNumOk(m.issue.issue_number)) return false;
         if (!m.volume.name) return true;
-        var vn = normName(m.volume.name);
-        return vn === qn || vn.indexOf(qn) === 0 || qn.indexOf(vn) === 0 || vn.indexOf(qn) !== -1 || !qn;
+        return seriesNameMatches(m.volume.name, series);
       });
     });
   }
@@ -1103,10 +1165,109 @@ function metronFindMatches(series, issue, yearHint){
       return runQuery(a.name, a.yr);
     });
   });
-  return chain.then(function(matches){ return sortMetronMatches(matches, yearHint); });
+  return chain.then(function(matches){
+    if (matches.length) return matches;
+    /* Last resort: resolve the series first, then ask for its issues.
+       This reaches series the series_name substring filter can't —
+       titles whose Metron spelling differs in a word ("&" for "and")
+       and collected editions filed under a longer title. */
+    return metronFindViaSeries(series, issue, yearHint, issueNumOk);
+  }).then(function(matches){ return sortMetronMatches(matches, yearHint, series, issue); });
 }
-function sortMetronMatches(matches, yearHint){
+/* The volume number in a collected edition's Metron series name —
+   "X-Men: Age of Apocalypse Vol. 2 - Reign" → "2" — or "" when the
+   name carries none. For a stored TPB the leading digits of the issue
+   string are that volume number ("2-1ST" = Volume 2, 1st printing),
+   so it can tell the volumes of one title apart. */
+function seriesVolumeNum(name){
+  var m = String(name || "").match(/\bVol\.?\s*(\d+)/i);
+  return m ? m[1] : "";
+}
+function metronFindViaSeries(series, issue, yearHint, issueNumOk){
+  var num = baseIssueNumber(issue);
+  var names = metronSeriesNameVariants(series).slice(0, 6);
+  var chain = Promise.resolve([]);
+  names.forEach(function(nm){
+    chain = chain.then(function(found){
+      if (found.length) return found;
+      return metronFetch("/api/series/", { name: nm, page_size: 10 }).then(function(results){
+        return (results || []).filter(function(s){
+          if (!s || !s.name || s.id == null) return false;
+          if (!seriesNameMatches(s.name, series)) return false;
+          if (yearHint && s.year_began){
+            var yb = parseInt(s.year_began, 10);
+            if (!isNaN(yb) && Math.abs(yb - yearHint) > 3 && !isCollectedEdition(series, issue)) return false;
+          }
+          return true;
+        });
+      }).catch(function(err){
+        if (err && (err.rateLimited || err.authFailed || err.noRelay || err.noCreds)) throw err;
+        return [];
+      });
+    });
+  });
+  return chain.then(function(seriesList){
+    if (!seriesList.length) return [];
+    seriesList.sort(function(a, b){
+      if (isCollectedEdition(series, issue)){
+        /* Volumes first: the series whose "Vol. N" matches the stored
+           volume number wins, and a series naming a DIFFERENT volume
+           goes last — Vol. 1's cover must never land on Vol. 2. */
+        var va = seriesVolumeNum(a.name), vb = seriesVolumeNum(b.name);
+        var ra = va ? (va === String(num) ? 0 : 2) : 1, rb = vb ? (vb === String(num) ? 0 : 2) : 1;
+        if (ra !== rb) return ra - rb;
+      }
+      var ea = matchNorm(a.name) === matchNorm(series) ? 0 : 1, eb = matchNorm(b.name) === matchNorm(series) ? 0 : 1;
+      if (ea !== eb) return ea - eb;
+      if (yearHint){
+        var ad = Math.abs((parseInt(a.year_began, 10) || 9999) - yearHint), bd = Math.abs((parseInt(b.year_began, 10) || 9999) - yearHint);
+        if (ad !== bd) return ad - bd;
+      }
+      return 0;
+    });
+    var picked = seriesList.slice(0, 2);
+    var out = Promise.resolve([]);
+    picked.forEach(function(s){
+      out = out.then(function(acc){
+        if (acc.length) return acc;
+        return metronFetch("/api/issue/", { series: s.id, number: num, page_size: 20 }).then(function(results){
+          var ms = (results || []).map(mapMetronIssue).filter(function(m){ return issueNumOk(m.issue.issue_number); });
+          if (ms.length) return ms;
+          /* A collected edition is often filed as one unnumbered
+             volume — if this series has exactly one issue, that's
+             the book. But when the series name itself carries a
+             volume number, only accept it for that same volume:
+             "Vol. 1 - Alpha" is not the cover of the Vol. 2 book. */
+          if (isCollectedEdition(series, issue)){
+            var sVol = seriesVolumeNum(s.name);
+            if (sVol && sVol !== String(num)) return [];
+            return metronFetch("/api/issue/", { series: s.id, page_size: 5 }).then(function(all){
+              var am = (all || []).map(mapMetronIssue);
+              return am.length === 1 ? am : [];
+            }).catch(function(){ return []; });
+          }
+          return [];
+        }).catch(function(err){
+          if (err && (err.rateLimited || err.authFailed)) throw err;
+          return [];
+        });
+      });
+    });
+    return out;
+  });
+}
+function sortMetronMatches(matches, yearHint, series, issue){
   matches.sort(function(a,b){
+    if (series && issue != null && isCollectedEdition(series, issue)){
+      var want = String(baseIssueNumber(issue));
+      var va = seriesVolumeNum(a.volume.name), vb = seriesVolumeNum(b.volume.name);
+      var ra = va ? (va === want ? 0 : 2) : 1, rb = vb ? (vb === want ? 0 : 2) : 1;
+      if (ra !== rb) return ra - rb;
+    }
+    if (series){
+      var ea = matchNorm(a.volume.name) === matchNorm(series) ? 0 : 1, eb = matchNorm(b.volume.name) === matchNorm(series) ? 0 : 1;
+      if (ea !== eb) return ea - eb;
+    }
     if (yearHint){
       var ad = Math.abs((parseInt(a.volume.start_year,10)||9999) - yearHint), bd = Math.abs((parseInt(b.volume.start_year,10)||9999) - yearHint);
       if (ad !== bd) return ad - bd;
@@ -1873,7 +2034,7 @@ function fetchMissingCovers(){
   batchLastMetronAt = 0;
   $("stopFetchCoversBtn").classList.remove("hidden");
   renderStats();
-  var total = missing.length, fixed = 0, idx = 0, noMatch = 0, noCover = 0;
+  var total = missing.length, fixed = 0, idx = 0, noMatch = 0, noCover = 0, failedTitles = [];
   function finish(msg){
     fetchCoversRunning = false;
     batchPacingOn = false;
@@ -1889,7 +2050,7 @@ function fetchMissingCovers(){
         if (noMatch) bits.push(noMatch + " couldn't be matched on Metron by series and issue");
         if (noCover) bits.push(noCover + " matched on Metron, but the cover image wouldn't load");
         if (!bits.length) bits.push("no source had a cover that loads");
-        why = " " + left + " still missing — " + bits.join("; ") + ". Running it again later retries just those.";
+        why = " " + left + " still missing — " + bits.join("; ") + ". Still missing: " + failedTitles.join("; ") + ". Running it again later retries just those.";
       }
       finish("Done — added covers to " + fixed + " of " + total + " comics." + why);
       return;
@@ -1908,8 +2069,9 @@ function fetchMissingCovers(){
         save("iz_comics", comics); renderAll();
         setFetchStatus("Fetching covers — " + (idx + 1) + " of " + total + " checked, " + fixed + " covers added (latest from " + bcSourceName(res.source) + "). Pacing lookups to stay under Metron's rate limit — this can take a few minutes when many covers are missing, keep the app open.");
       }
-      else if (res.noMatch) noMatch++;
-      else if (res.matchedNoCover) noCover++;
+      else if (res.noMatch){ noMatch++; failedTitles.push(live.series + " #" + live.issue); }
+      else if (res.matchedNoCover){ noCover++; failedTitles.push(live.series + " #" + live.issue); }
+      else failedTitles.push(live.series + " #" + live.issue);
       idx++;
       if (idx < missing.length && !fetchCoversStop) sleepMs(1200).then(step); else step();
     });
@@ -2359,9 +2521,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.5";
+var APP_VERSION = "2026-11-30.7";
 var WHATS_NEW = [
-  "New: open a comic and tap Choose cover to pick from all of Metron's covers for that issue — variant covers included."
+  "Cover matching fixed for the last stubborn titles: series Metron lists with an “&” (Gambit & The X-Ternals), variant-coded issue numbers like 22.NOWA, and the Age of Apocalypse trades — Metron files those as “X-Men: Age of Apocalypse Vol. 1 - Alpha” and “Vol. 2 - Reign”, and the lookup now reaches those titles and picks the right volume. Run Fetch missing covers again to pick them up — and if any are still missing, the result now names them."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
