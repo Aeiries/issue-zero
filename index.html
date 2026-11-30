@@ -117,6 +117,17 @@
   .wish-form{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:14px; }
   .wish-form h3{ font-size:1rem; margin-bottom:10px; }
 
+  /* MyComicShop feed sections */
+  .mcs-sec{ margin-top:26px; }
+  .mcs-head{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:2px; }
+  .mcs-head h3{ font-size:1.08rem; font-weight:800; letter-spacing:-.01em; text-transform:uppercase; color:var(--red); }
+  .mcs-updated{ color:var(--muted); font-size:.85rem; }
+  .mcs-note{ color:var(--muted); font-size:.9rem; margin-top:12px; }
+  .mcs-badge{ background:var(--red); color:#fff; border-radius:999px; padding:3px 10px; font-size:.76rem; font-weight:700; white-space:nowrap; }
+  .mcs-price{ font-weight:700; white-space:nowrap; }
+  a.wish-row{ text-decoration:none; color:var(--ink); }
+  a.wish-row:hover{ border-color:var(--muted); }
+
   /* FAB */
   .fab{ position:fixed; right:18px; bottom:calc(18px + env(safe-area-inset-bottom)); z-index:50; background:var(--red); color:#fff; border:none; border-radius:999px; padding:14px 22px; font-weight:700; font-size:1rem; box-shadow:0 8px 24px rgba(0,0,0,.3); min-height:3.4rem; }
   .fab:hover{ background:var(--red-dark); }
@@ -299,6 +310,7 @@
       </div>
       <div class="sheet-actions"><button class="btn red" type="submit">Add to wishlist</button></div>
     </form>
+    <div id="mcsArea"></div>
   </section>
 </main>
 
@@ -514,6 +526,16 @@ export default {
       <p class="status-msg" id="relayCopyStatus"></p>
     </details>
     <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
+    <h3 style="font-size:1rem;margin-bottom:6px">MyComicShop</h3>
+    <p style="font-size:.92rem;color:var(--muted)">Optional and personal: if you have a private MyComicShop feed, paste its address here and your want list and purchases will show in the app. Leave blank to hide this feature.</p>
+    <label class="flabel" for="mcsFeedInput" style="margin-top:10px">MyComicShop feed URL</label>
+    <input class="field-input" id="mcsFeedInput" placeholder="https://…your private feed address…" autocomplete="off" spellcheck="false" inputmode="url" />
+    <div class="sheet-actions">
+      <button class="btn" type="button" id="mcsLoadBtn">Load now</button>
+      <button class="btn red" type="button" id="mcsSaveBtn">Save feed address</button>
+    </div>
+    <p class="status-msg" id="mcsStatus"></p>
+    <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
     <h3 style="font-size:1rem;margin-bottom:6px">Install Issue Zero</h3>
     <p style="font-size:.92rem;color:var(--muted)">On Android/Chrome, use the <strong>Install app</strong> button in the header or the browser menu's “Install app / Add to Home screen.” On iPhone/iPad, tap Share, then “Add to Home Screen.” The 1Z icon comes from the app itself.</p>
     <hr style="border:none;border-top:1px solid var(--line);margin:20px 0" />
@@ -542,6 +564,8 @@ var metronUser = ""; try{ metronUser = localStorage.getItem("iz_metron_user") ||
 var metronPass = ""; try{ metronPass = localStorage.getItem("iz_metron_pass") || ""; }catch(e){}
 try{ localStorage.removeItem("iz_cvkey"); }catch(e){}
 var relayUrl = ""; try{ relayUrl = (localStorage.getItem("iz_relay") || "").trim().replace(/\/+$/, ""); }catch(e){}
+var mcsFeedUrl = ""; try{ mcsFeedUrl = (localStorage.getItem("iz_mcs_feed") || "").trim(); }catch(e){}
+var mcsFeed = load("iz_mcs_cache", null);
 function normalizeRelay(v){ return String(v || "").trim().replace(/\/+$/, ""); }
 function relayBase(){ return normalizeRelay(relayUrl); }
 function usingRelay(){ return !!relayBase(); }
@@ -692,7 +716,7 @@ function renderWish(){
     toast("Nice find — fill in your copy's details and save.");
   }); });
 }
-function renderAll(){ rebuildCoverCache(); renderStats(); renderGallery(); renderRuns(); renderWish(); }
+function renderAll(){ rebuildCoverCache(); renderStats(); renderGallery(); renderRuns(); renderWish(); renderMcs(); }
 
 /* ---------- views ---------- */
 document.querySelectorAll(".tab").forEach(function(t){ t.addEventListener("click", function(){
@@ -1661,11 +1685,153 @@ $("settingsExportBtn").addEventListener("click", exportCSV);
 $("importBtn").addEventListener("click", function(){ $("importFile").click(); });
 $("importFile").addEventListener("change", function(){ if ($("importFile").files[0]) importCSV($("importFile").files[0]); $("importFile").value = ""; });
 
+/* ---------- MyComicShop feed ----------
+   Personal-data-by-URL only, same pattern as the relay setting: nothing
+   about MyComicShop ships in the app. If the user pastes a private feed
+   address in Settings (iz_mcs_feed), the app fetches that JSON and shows
+   the want list and purchases in the Wishlist tab. The last good feed is
+   cached (iz_mcs_cache) so the sections still show offline. With no feed
+   address saved, the feature is completely inert. */
+function mcsFeedSaved(){ return !!String(mcsFeedUrl || "").trim(); }
+function mcsList(which){ return (mcsFeed && Array.isArray(mcsFeed[which])) ? mcsFeed[which] : []; }
+function mcsInCollection(series, issue){
+  return comics.filter(function(c){ return normName(c.series) === normName(series) && String(c.issue).toLowerCase() === String(issue == null ? "" : issue).toLowerCase(); })[0] || null;
+}
+function mcsDateLabel(iso){
+  var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(iso || "");
+  var months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  return months[(parseInt(m[2],10) || 1) - 1] + " " + parseInt(m[3],10) + ", " + m[1];
+}
+function fetchMcsFeed(){
+  if (!mcsFeedSaved()) return Promise.resolve(false);
+  return fetchWithTimeout(mcsFeedUrl, { headers: { "Accept": "application/json" } }, 10000).then(function(r){
+    if (!r.ok) throw new Error("Feed returned HTTP " + r.status);
+    return r.json();
+  }).then(function(j){
+    if (!j || typeof j !== "object" || (!Array.isArray(j.wantlist) && !Array.isArray(j.purchases))) throw new Error("That feed doesn't look like a MyComicShop feed.");
+    mcsFeed = j;
+    save("iz_mcs_cache", j);
+    renderMcs();
+    return true;
+  });
+}
+function renderMcs(){
+  var area = $("mcsArea"); if (!area) return;
+  if (!mcsFeedSaved()){ area.innerHTML = ""; return; }
+  if (!mcsFeed){
+    area.innerHTML = '<p class="mcs-note">MyComicShop lists haven\'t loaded yet — check the feed address in Settings.</p>';
+    return;
+  }
+  var html = "";
+  var want = mcsList("wantlist");
+  html += '<section class="mcs-sec"><div class="mcs-head"><h3>MyComicShop Want List</h3>' + (mcsFeed.updated ? '<span class="mcs-updated">Updated ' + esc(mcsDateLabel(mcsFeed.updated)) + "</span>" : "") + "</div>";
+  if (!want.length) html += '<p class="mcs-note">Your MyComicShop want list is empty.</p>';
+  html += want.map(function(w){
+    var title = esc(w.series || "") + (w.issue ? " #" + esc(w.issue) : "") + (w.year ? " (" + esc(w.year) + ")" : "");
+    var sub = [w.grade].filter(Boolean).map(esc).join(" · ");
+    var inner = '<div class="w-main"><div class="w-title">' + title + "</div>" + (sub ? '<div class="w-sub">' + sub + "</div>" : "") + "</div>"
+      + (w.inStock ? '<span class="mcs-badge">In stock</span>' + (w.price != null && w.price !== "" ? '<span class="mcs-price">' + money(w.price) + "</span>" : "") : "");
+    if (w.url) return '<a class="wish-row" href="' + esc(w.url) + '" target="_blank" rel="noopener">' + inner + "</a>";
+    return '<div class="wish-row">' + inner + "</div>";
+  }).join("");
+  html += "</section>";
+  var buys = mcsList("purchases");
+  html += '<section class="mcs-sec"><div class="mcs-head"><h3>MyComicShop Purchases</h3></div>';
+  if (!buys.length) html += '<p class="mcs-note">No MyComicShop purchases in the feed yet.</p>';
+  html += buys.map(function(p, i){
+    var title = esc(p.series || "") + (p.issue ? " #" + esc(p.issue) : "") + (p.year ? " (" + esc(p.year) + ")" : "");
+    var sub = [p.grade, (p.price != null && p.price !== "") ? money(p.price) + " paid" : "", p.date ? mcsDateLabel(p.date) : "", p.order ? "Order " + p.order : ""].filter(Boolean).map(esc).join(" · ");
+    var owned = mcsInCollection(p.series, p.issue);
+    var btn = owned
+      ? '<span class="mcs-note" style="margin-top:0">In your collection ✓</span>'
+      : '<button class="btn small red" type="button" data-mcs-add="' + i + '">Add to collection</button>';
+    return '<div class="wish-row"><div class="w-main"><div class="w-title">' + title + "</div>" + (sub ? '<div class="w-sub">' + sub + "</div>" : "") + "</div>" + btn + "</div>";
+  }).join("");
+  html += "</section>";
+  area.innerHTML = html;
+  area.querySelectorAll("[data-mcs-add]").forEach(function(b){ b.addEventListener("click", function(){ mcsAddPurchase(parseInt(b.getAttribute("data-mcs-add"), 10), b); }); });
+}
+function mcsAddPurchase(idx, btn){
+  var p = mcsList("purchases")[idx]; if (!p || !p.series) return;
+  if (mcsInCollection(p.series, p.issue)){ toast(p.series + " #" + (p.issue || "") + " is already in your collection."); renderMcs(); return; }
+  if (btn){ btn.disabled = true; btn.textContent = "Adding…"; }
+  var comic = {
+    id: uid(), addedAt: Date.now(),
+    series: String(p.series), issue: String(p.issue == null ? "" : p.issue),
+    variant: "", year: p.year ? String(p.year) : "", publisher: "", story: "",
+    condition: p.grade ? String(p.grade) : "",
+    price: (p.price != null && p.price !== "") ? String(p.price) : "",
+    value: "", box: "", barcode: "",
+    notes: p.order ? "Bought from MyComicShop — order " + p.order + (p.date ? ", " + mcsDateLabel(p.date) : "") + "." : "Bought from MyComicShop.",
+    cover: "", volumeId: ""
+  };
+  var finish = function(coverNote){
+    if (mcsInCollection(comic.series, comic.issue)){ toast(comic.series + " #" + comic.issue + " is already in your collection."); renderMcs(); return; }
+    comics.push(comic);
+    save("iz_comics", comics);
+    renderAll();
+    toast(comic.series + " #" + comic.issue + " added to your collection" + coverNote + ".");
+  };
+  var cached = cachedCoverFor(comic.series, comic.issue);
+  if (cached){ comic.cover = cached; finish(" — cover reused from your collection"); return; }
+  if (hasMetronCreds() && usingRelay()){
+    var yearHint = parseInt(comic.year, 10); if (isNaN(yearHint)) yearHint = null;
+    metronFindMatches(comic.series, comic.issue, yearHint).then(function(matches){
+      var m = metronPickMatch(matches, yearHint);
+      if (m){
+        var img = m.issue.image ? (m.issue.image.original_url || m.issue.image.medium_url || m.issue.image.small_url || "") : "";
+        if (img){ comic.cover = img; cacheCover(comic.series, comic.issue, img); }
+        if (m.volume.publisher && m.volume.publisher.name) comic.publisher = m.volume.publisher.name;
+        var yr = (m.issue.cover_date || m.issue.store_date || "").slice(0, 4) || (m.volume.start_year ? String(m.volume.start_year) : "");
+        if (yr) comic.year = yr;
+        if (m.volume.name) comic.series = m.volume.name;
+        if (m.volume.id) comic.volumeId = String(m.volume.id);
+        finish(img ? " — cover fetched from Metron" : " (no cover found on Metron)");
+      } else {
+        finish(" (no match found on Metron for the cover)");
+      }
+    }).catch(function(err){
+      if (err && err.rateLimited) finish(" — added without a cover; Metron is rate-limiting right now, use Fetch missing covers later");
+      else finish(" — added without a cover; the Metron lookup didn't go through");
+    });
+  } else {
+    finish(" — add your Metron login in Settings to fetch its cover, or use Fetch missing covers later");
+  }
+}
+function persistMcsFeedFromInput(){
+  var inp = $("mcsFeedInput");
+  mcsFeedUrl = inp ? inp.value.trim() : mcsFeedUrl;
+  if (inp) inp.value = mcsFeedUrl;
+  try{ if (mcsFeedUrl) localStorage.setItem("iz_mcs_feed", mcsFeedUrl); else localStorage.removeItem("iz_mcs_feed"); }catch(e){}
+  if (!mcsFeedUrl){ mcsFeed = null; try{ localStorage.removeItem("iz_mcs_cache"); }catch(e){} }
+  renderMcs();
+  return mcsFeedUrl;
+}
+function mcsLoadWithStatus(){
+  persistMcsFeedFromInput();
+  var st = $("mcsStatus");
+  if (!mcsFeedSaved()){ if (st){ st.textContent = "Paste your private MyComicShop feed address first."; st.className = "status-msg err"; } return; }
+  if (st){ st.textContent = "Loading your MyComicShop lists…"; st.className = "status-msg ok"; }
+  fetchMcsFeed().then(function(){
+    if (st){ st.textContent = "Loaded — " + mcsList("wantlist").length + " want-list " + (mcsList("wantlist").length === 1 ? "item" : "items") + " and " + mcsList("purchases").length + " " + (mcsList("purchases").length === 1 ? "purchase" : "purchases") + " now show in the Wishlist tab."; st.className = "status-msg ok"; }
+  }).catch(function(err){
+    if (st){
+      st.textContent = (err && err.name === "AbortError")
+        ? "That feed took too long to answer — check the address and your connection, then try again."
+        : "Couldn't load that feed — check the address and your connection, then try again. (" + (err && err.message ? err.message : "load failed") + ")";
+      st.className = "status-msg err";
+    }
+  });
+}
+
 /* ---------- settings ---------- */
 $("settingsBtn").addEventListener("click", function(){
   $("metronUserInput").value = metronUser;
   $("metronPassInput").value = metronPass;
   var ri = $("cvRelayInput"); if (ri) ri.value = relayUrl;
+  var mf = $("mcsFeedInput"); if (mf) mf.value = mcsFeedUrl;
+  var ms = $("mcsStatus"); if (ms){ ms.textContent = mcsFeedSaved() ? (mcsFeed ? "Feed saved on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : "Feed address saved — tap Load now to fetch your lists.") : ""; ms.className = "status-msg ok"; }
   $("metronStatus").textContent = hasMetronCreds() ? "A Metron login is saved on this device." + (usingRelay() ? " Relay is on — lookups go through your relay." : " No relay set — Metron can't be reached from a web page without one; add your relay above.") : "No Metron login saved yet — manual entry and the barcode catalog work fully either way."; $("metronStatus").className = "status-msg ok";
   openOverlay("settingsOverlay");
 });
@@ -1722,12 +1888,19 @@ $("metronTestBtn").addEventListener("click", function(){
     metronUser = prevUser; metronPass = prevPass;
   });
 });
+$("mcsSaveBtn").addEventListener("click", function(){
+  persistMcsFeedFromInput();
+  var st = $("mcsStatus");
+  if (st){ st.textContent = mcsFeedSaved() ? "Feed address saved on this device. Tap Load now to fetch your lists." : "Feed address cleared — the MyComicShop sections are hidden."; st.className = "status-msg ok"; }
+  toast(mcsFeedSaved() ? "MyComicShop feed address saved." : "MyComicShop feed address cleared.");
+});
+$("mcsLoadBtn").addEventListener("click", mcsLoadWithStatus);
 var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
-  if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, and relay address stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
-  comics = []; wishlist = []; metronUser = ""; metronPass = ""; relayUrl = "";
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
-  var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var uu = $("metronUserInput"); if (uu) uu.value = ""; var pp = $("metronPassInput"); if (pp) pp.value = "";
+  if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, relay address, and MyComicShop feed stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
+  comics = []; wishlist = []; metronUser = ""; metronPass = ""; relayUrl = ""; mcsFeedUrl = ""; mcsFeed = null;
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
+  var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var uu = $("metronUserInput"); if (uu) uu.value = ""; var pp = $("metronPassInput"); if (pp) pp.value = ""; var mf2 = $("mcsFeedInput"); if (mf2) mf2.value = "";
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
 });
@@ -1749,10 +1922,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-29";
+var APP_VERSION = "2026-11-29.2";
 var WHATS_NEW = [
-  "Issue Zero now posts a note right here whenever the app has been updated, so you can see what changed.",
-  "First time opening the app? A welcome note now points you to Settings to set up cover lookups."
+  "New: if you have a personal MyComicShop feed (Settings), your MyComicShop want list and purchases now show in the app."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
@@ -1787,6 +1959,7 @@ $("noticeSettingsBtn").addEventListener("click", function(){ dismissNotice(); $(
 
 /* ---------- go ---------- */
 renderAll();
+if (mcsFeedSaved()){ fetchMcsFeed().catch(function(){ /* keep the cached feed on screen */ }); }
 })();
 </script>
 </body>
