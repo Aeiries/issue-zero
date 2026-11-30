@@ -159,6 +159,11 @@
   .run-opt strong{ display:block; font-size:.95rem; }
   .run-opt span{ color:var(--muted); font-size:.83rem; }
   .run-opt.selected{ border-color:var(--red); outline:1px solid var(--red); }
+  .cover-pick-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:10px; margin-top:10px; }
+  .cover-pick{ border:2px solid var(--line); background:var(--surface); color:var(--ink); border-radius:10px; padding:6px; text-align:center; }
+  .cover-pick img{ width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:6px; display:block; background:var(--cover-bg); }
+  .cover-pick .cp-label{ display:block; font-size:.76rem; font-weight:600; margin-top:5px; line-height:1.3; overflow-wrap:break-word; }
+  .cover-pick.selected{ border-color:var(--red); outline:1px solid var(--red); }
   .cover-preview{ display:flex; gap:12px; align-items:center; margin-top:10px; }
   .cover-preview img{ width:64px; height:96px; object-fit:cover; border-radius:6px; background:var(--cover-bg); }
   .dup-warn{ display:none; background:#fff4f4; border:1px solid var(--red); color:#7a0d11; border-radius:10px; padding:11px 13px; font-size:.9rem; margin-top:12px; }
@@ -348,6 +353,10 @@
           <img id="lookupCover" alt="Cover found by lookup" />
           <div><strong id="lookupTitle"></strong><p class="kbd-note" id="lookupSub"></p></div>
         </div>
+        <div id="searchCoverPick" class="hidden">
+          <p class="status-msg" id="searchCoverPickNote"></p>
+          <div class="cover-pick-grid" id="searchCoverGrid"></div>
+        </div>
         <p class="kbd-note" id="noKeyNote">Lookups use Metron — add your free Metron login and relay address in <button class="btn small" type="button" id="openSettingsFromAdd" style="vertical-align:middle">Settings</button> Manual entry and the barcode catalog lookup work without one. If a comic is already in your collection with a cover, Issue Zero reuses that cover instead of spending a lookup.</p>
       </div>
     </div>
@@ -445,8 +454,13 @@
       <div id="detailCoverWrap"></div>
       <div class="detail-rows" id="detailRows"></div>
     </div>
+    <div id="detailCoverPick" class="hidden" style="margin-top:14px">
+      <p class="status-msg" id="coverPickStatus" role="status"></p>
+      <div class="cover-pick-grid" id="coverPickGrid"></div>
+    </div>
     <div class="sheet-actions">
       <button class="btn danger" type="button" id="detailDeleteBtn">Delete</button>
+      <button class="btn" type="button" id="detailChooseCoverBtn">Choose cover</button>
       <span class="spacer"></span>
       <button class="btn" type="button" data-close="detailOverlay">Close</button>
       <button class="btn red" type="button" id="detailEditBtn">Edit</button>
@@ -744,11 +758,73 @@ function openDetail(id){
   if (dimg) dimg.addEventListener("error", function(){ $("detailCoverWrap").innerHTML = '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>'; });
   var rows = [["Series", c.series], ["Issue", "#" + c.issue], ["Variant", c.variant], ["Year", c.year], ["Publisher", c.publisher], ["Story", c.story], ["Condition", c.condition], ["Paid", c.price ? money(c.price) : ""], ["Est. value", c.value ? money(c.value) : ""], ["Storage box", c.box], ["Barcode", c.barcode], ["Notes", c.notes]];
   $("detailRows").innerHTML = rows.filter(function(r){ return r[1]; }).map(function(r){ return '<div class="drow"><span class="dk">' + esc(r[0]) + '</span><span>' + esc(r[1]) + "</span></div>"; }).join("");
+  resetDetailCoverPicker();
   openOverlay("detailOverlay");
 }
 $("detailEditBtn").addEventListener("click", function(){ var id = detailId; closeOverlay("detailOverlay"); openAdd(id); });
 $("detailDeleteBtn").addEventListener("click", function(){
   comics = comics.filter(function(x){ return x.id !== detailId; }); save("iz_comics", comics); closeOverlay("detailOverlay"); renderAll(); toast("Comic deleted.");
+});
+/* ---------- detail cover picker ----------
+   "Choose cover" asks Metron for every issue record matching this
+   comic (same matching as Search: plain issue number, alternate
+   series-name forms, the comic's year), gathers the distinct cover
+   images across those records — variant covers are their own records
+   on Metron — keeps only the ones that actually load, and shows them
+   as a grid. Tapping one saves it to the comic immediately. A rate
+   limit changes nothing and just shows Metron's rate-limit message. */
+var detailCoverPickSeq = 0;
+function resetDetailCoverPicker(){
+  detailCoverPickSeq++;
+  var area = $("detailCoverPick"); if (area) area.classList.add("hidden");
+  var grid = $("coverPickGrid"); if (grid) grid.innerHTML = "";
+  var st = $("coverPickStatus"); if (st){ st.textContent = ""; st.className = "status-msg"; }
+  var btn = $("detailChooseCoverBtn"); if (btn) btn.disabled = false;
+}
+$("detailChooseCoverBtn").addEventListener("click", function(){
+  var c = comics.filter(function(x){ return x.id === detailId; })[0]; if (!c) return;
+  var area = $("detailCoverPick"), status = $("coverPickStatus"), grid = $("coverPickGrid"), btn = $("detailChooseCoverBtn");
+  area.classList.remove("hidden"); grid.innerHTML = "";
+  var setStatus = function(msg, isErr){ status.textContent = msg; status.className = "status-msg " + (isErr ? "err" : "ok"); };
+  if (!hasMetronCreds()){ setStatus(METRON_NO_CREDS_MSG, true); return; }
+  if (!usingRelay()){ setStatus(METRON_NO_RELAY_MSG, true); return; }
+  var seq = ++detailCoverPickSeq;
+  btn.disabled = true;
+  setStatus("Looking up every cover Metron has for " + c.series + " #" + c.issue + "…");
+  var yearHint = parseInt(c.year, 10); if (isNaN(yearHint)) yearHint = null;
+  metronFindMatches(c.series, c.issue, yearHint).then(function(matches){
+    if (seq !== detailCoverPickSeq) return null;
+    var options = metronCoverOptions(matches);
+    if (!options.length){ btn.disabled = false; setStatus("Metron has no cover images for this issue.", true); return null; }
+    var chain = Promise.resolve([]);
+    options.forEach(function(o){
+      chain = chain.then(function(good){ return loadImageOk(o.url).then(function(ok){ if (ok) good.push(o); return good; }); });
+    });
+    return chain.then(function(good){
+      if (seq !== detailCoverPickSeq) return;
+      btn.disabled = false;
+      if (!good.length){ setStatus("Metron has covers for this issue, but none of them would load.", true); return; }
+      if (good.length === 1) setStatus("Metron only has one cover for this issue.");
+      else setStatus("Tap the cover that matches your copy — it saves right away:");
+      renderCoverPickGrid(grid, good, c.cover || "", function(url){
+        c.cover = url;
+        cacheCover(c.series, c.issue, url);
+        save("iz_comics", comics);
+        renderAll();
+        openDetail(c.id);
+        toast("Cover saved — " + c.series + " #" + c.issue + " now shows the cover you picked.");
+      });
+    });
+  }).catch(function(err){
+    if (seq !== detailCoverPickSeq) return;
+    btn.disabled = false;
+    if (err && err.rateLimited) setStatus(METRON_RATE_LIMIT_MSG, true);
+    else if (err && err.authFailed) setStatus("Metron didn't accept that login — check your username and password in Settings.", true);
+    else if (err && err.noRelay) setStatus(METRON_NO_RELAY_MSG, true);
+    else if (err && err.noCreds) setStatus(METRON_NO_CREDS_MSG, true);
+    else if (err && err.fetchFailed) setStatus(err.message, true);
+    else setStatus("Cover lookup failed: " + (err && err.message ? err.message : "unknown error"), true);
+  });
 });
 
 /* ---------- add / edit ---------- */
@@ -772,6 +848,7 @@ function openAdd(editId){
   ["fId","fSeries","fIssue","fVariant","fYear","fPublisher","fStory","fBox","fPrice","fValue","fBarcode","fNotes","lkSeries","lkIssue","lkYear","bcInput","bcAddon"].forEach(function(id){ $(id).value = ""; });
   $("fCondition").value = ""; $("fCoverUrl").value = ""; $("fVolumeId").value = ""; $("fCoverFile").value = "";
   $("lookupStatus").textContent = ""; $("lookupStatus").className = "status-msg"; $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
+  resetSearchCoverPicker();
   $("scanStatus").textContent = ""; $("bcResult").textContent = ""; $("bcResult").className = "status-msg"; $("bcPicker").innerHTML = ""; $("bcPreview").classList.add("hidden");
   $("noKeyNote").style.display = hasAnyLookup() ? "none" : "block";
   $("lookupBtn").disabled = !hasAnyLookup(); $("lookupBtn").style.opacity = hasAnyLookup() ? "1" : ".55";
@@ -1061,6 +1138,100 @@ function applyMatch(m){
   $("lookupSub").textContent = [iss.name, yr, vol.publisher ? vol.publisher.name : ""].filter(Boolean).join(" · ");
   $("lookupPreview").classList.toggle("hidden", !img);
   document.querySelectorAll(".run-opt").forEach(function(b){ b.classList.toggle("selected", b.getAttribute("data-mid") === m._mid); });
+  maybeShowSearchCoverPicker(m);
+}
+/* ---------- cover picker (shared) ----------
+   Metron files variant covers as their own issue records — same
+   series and number, a different cover image — and a record can also
+   carry a variants list with its own images. These helpers gather
+   every distinct cover image across the matched records. Labels come
+   only from the records themselves: a record's variant name when
+   Metron provides one, otherwise its issue name; a record with no
+   distinguishing label (or one already used by an earlier cover)
+   falls back to a neutral "Cover N". The app never guesses which
+   named variant a cover is. */
+function metronCoverLabel(raw){
+  if (!raw) return "";
+  var v = raw.variant_name || raw.variant || "";
+  if (v && typeof v === "object") v = v.name || "";
+  var vn = String(v || "").trim();
+  var name = String(raw.name || raw.title || "").trim();
+  if (vn && vn.toLowerCase() !== name.toLowerCase()) return vn;
+  return name;
+}
+function metronCoverOptions(matches){
+  var out = [], seen = {};
+  (matches || []).forEach(function(m){
+    var raw = m._raw || {};
+    var entries = [];
+    var img = m.issue && m.issue.image ? (m.issue.image.original_url || m.issue.image.medium_url || m.issue.image.small_url || "") : "";
+    if (img) entries.push({ url: img, label: metronCoverLabel(raw) });
+    if (Array.isArray(raw.variants)){
+      raw.variants.forEach(function(v){
+        var vu = metronImageUrl(v || {});
+        if (vu) entries.push({ url: vu, label: v && v.name ? String(v.name) : "" });
+      });
+    }
+    entries.forEach(function(e){
+      if (!e.url || seen[e.url]) return;
+      seen[e.url] = true;
+      out.push({ url: e.url, label: e.label || "" });
+    });
+  });
+  var usedLabels = {};
+  out.forEach(function(o, i){
+    if (!o.label || usedLabels[o.label.toLowerCase()]) o.label = "Cover " + (i + 1);
+    usedLabels[o.label.toLowerCase()] = true;
+  });
+  return out;
+}
+function renderCoverPickGrid(grid, options, currentUrl, onPick){
+  grid.innerHTML = options.map(function(o){
+    return '<button class="cover-pick' + (o.url === currentUrl ? " selected" : "") + '" type="button" data-cpurl="' + esc(o.url) + '"><img src="' + esc(o.url) + '" alt="' + esc(o.label) + '" loading="lazy" /><span class="cp-label">' + esc(o.label) + "</span></button>";
+  }).join("");
+  grid.querySelectorAll("[data-cpurl]").forEach(function(b){
+    b.addEventListener("click", function(){
+      grid.querySelectorAll(".cover-pick").forEach(function(x){ x.classList.toggle("selected", x === b); });
+      onPick(b.getAttribute("data-cpurl"));
+    });
+  });
+}
+/* Search/Add flow: when the matched issue has more than one distinct
+   cover on Metron that actually loads, show the picker grid in the
+   form so the cover can be chosen before the comic is saved. The
+   automatic pick stays selected by default; with only one loadable
+   cover nothing extra appears and the flow is exactly as before. */
+var searchCoverPickSeq = 0;
+function resetSearchCoverPicker(){
+  searchCoverPickSeq++;
+  var wrap = $("searchCoverPick"); if (wrap) wrap.classList.add("hidden");
+  var grid = $("searchCoverGrid"); if (grid) grid.innerHTML = "";
+}
+function maybeShowSearchCoverPicker(applied){
+  var wrap = $("searchCoverPick"), grid = $("searchCoverGrid"), note = $("searchCoverPickNote");
+  if (!wrap || !grid) return;
+  var seq = ++searchCoverPickSeq;
+  var matches = (window._izMatches && window._izMatches.length) ? window._izMatches : (applied ? [applied] : []);
+  var options = metronCoverOptions(matches);
+  if (options.length <= 1){ wrap.classList.add("hidden"); grid.innerHTML = ""; return; }
+  var chain = Promise.resolve([]);
+  options.forEach(function(o){
+    chain = chain.then(function(good){ return loadImageOk(o.url).then(function(ok){ if (ok) good.push(o); return good; }); });
+  });
+  chain.then(function(good){
+    if (seq !== searchCoverPickSeq) return;
+    if (good.length <= 1){ wrap.classList.add("hidden"); grid.innerHTML = ""; return; }
+    note.textContent = "Metron has " + good.length + " covers for this issue — tap the one that matches your copy:";
+    note.className = "status-msg ok";
+    renderCoverPickGrid(grid, good, $("fCoverUrl").value, function(url){
+      $("fCoverUrl").value = url;
+      updateCoverPreview();
+      $("lookupCover").src = url;
+      $("lookupPreview").classList.remove("hidden");
+      cacheCover($("fSeries").value, $("fIssue").value, url);
+    });
+    wrap.classList.remove("hidden");
+  });
 }
 function catalogCoverForBarcode(barcode){
   var parts = splitBarcode(barcode);
@@ -1112,6 +1283,7 @@ $("lookupBtn").addEventListener("click", function(){
   if (!hasMetronCreds()){ setLookupStatus(METRON_NO_CREDS_MSG, true); return; }
   if (!usingRelay()){ setLookupStatus(METRON_NO_RELAY_MSG, true); return; }
   $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
+  resetSearchCoverPicker();
   $("lookupBtn").disabled = true;
   var done = function(){ $("lookupBtn").disabled = false; };
   var cached = cachedCoverFor(series, issue);
@@ -1140,6 +1312,7 @@ $("lookupBtn").addEventListener("click", function(){
       if (!matches.length){ return metronFallbackForSearch(series, issue, "metron-none").then(done, done); }
       if (matches.length === 1){
         var only = matches[0];
+        window._izMatches = matches;
         var onlyImg = only.issue.image ? (only.issue.image.original_url || "") : "";
         applyMatch(only);
         if (onlyImg){ setLookupStatus("Found it on Metron — " + only.volume.name + " (" + (only.volume.start_year || "?") + "). Details and cover are filled in below."); done(); return; }
@@ -2186,9 +2359,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.4";
+var APP_VERSION = "2026-11-30.5";
 var WHATS_NEW = [
-  "Fixed Fetch missing covers finding nothing for comics added from your MyComicShop purchases: it now matches Metron the way those comics are stored — issue numbers with variant codes glued on (1A, 22.NOWA) and series names without colons or hyphens — and the end-of-run summary now says how many couldn't be matched versus matched without a loadable cover."
+  "New: open a comic and tap Choose cover to pick from all of Metron's covers for that issue — variant covers included."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
