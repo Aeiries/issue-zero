@@ -199,6 +199,13 @@
   .scan-addon-step strong{ display:block; font-size:.95rem; }
   .scan-addon-step p{ font-size:.88rem; color:var(--muted); margin-top:3px; }
   .scan-addon-step .sheet-actions{ margin-top:10px; }
+  /* Batch scanning */
+  .batch-panel{ background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 13px; margin-top:12px; }
+  .batch-panel h4{ font-size:.95rem; font-weight:700; }
+  .batch-row{ display:flex; gap:8px; align-items:baseline; padding:6px 0; border-top:1px solid var(--line); font-size:.88rem; flex-wrap:wrap; }
+  .batch-row .b-code{ font-weight:700; }
+  .batch-row .b-status{ color:var(--muted); }
+  .batch-row .b-status.err{ color:var(--red); font-weight:600; }
   .detail-cover{ width:170px; border-radius:10px; box-shadow:var(--shadow); display:block; }
   .detail-flex{ display:flex; gap:16px; flex-wrap:wrap; }
   .detail-rows{ flex:1 1 240px; }
@@ -387,6 +394,10 @@
           <button class="btn red" type="button" id="scanStartBtn">📷 Scan with camera</button>
           <button class="btn hidden" type="button" id="scanStopBtn">Stop camera</button>
         </div>
+        <div class="sheet-actions" style="margin-top:8px">
+          <button class="btn" type="button" id="batchToggleBtn" aria-pressed="false">Batch scan: Off</button>
+          <span class="scan-formats hidden" id="batchHint">Batch mode keeps the camera open between comics — scan a whole stack, then add them all at once below.</span>
+        </div>
         <p class="status-msg" id="scanStatus"></p>
         <p class="scan-formats" id="scanFormatsNote" role="status"></p>
         <div class="scan-addon-step hidden" id="scanAddonStep">
@@ -408,6 +419,15 @@
         <div class="cover-preview hidden" id="bcPreview">
           <img id="bcCover" alt="Cover found by barcode lookup" />
           <div><strong id="bcTitle"></strong><p class="kbd-note" id="bcSub"></p></div>
+        </div>
+        <div class="batch-panel hidden" id="batchPanel">
+          <h4>Batch — <span id="batchCount">0</span> scanned</h4>
+          <div id="batchList"></div>
+          <p class="status-msg" id="batchStatus" role="status"></p>
+          <div class="sheet-actions">
+            <button class="btn red" type="button" id="batchAddBtn">Add batch to collection</button>
+            <button class="btn" type="button" id="batchClearBtn">Clear batch</button>
+          </div>
         </div>
         <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. If the catalog's cover won't load, it tries Metron next (needs your Metron login and relay in Settings). Camera scanning works in two steps: first the main barcode, then — with the camera still open — the small add-on code in the narrow guide. You can always type the add-on digits below instead, or use “Use without add-on.”</p>
       </div>
@@ -1930,11 +1950,16 @@ function enterAddonStep(){
     status.textContent = "Main barcode captured — now center the small 5-digit add-on code next to it";
     status.className = "status-msg ok";
   }
+  if (batchMode){
+    if (batchGraceTimer) clearTimeout(batchGraceTimer);
+    batchGraceTimer = setTimeout(function(){ batchGraceTimer = null; if (scanRunning && scanPhase === "addon" && scanMain && !scanAddon){ captureBatchItem(scanMain, ""); resetScanSessionForNext(); } }, 4500);
+  }
 }
 function stopScan(){
   scanRunning = false;
   if (scanTimer){ clearInterval(scanTimer); scanTimer = null; }
   if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
+  if (batchGraceTimer){ clearTimeout(batchGraceTimer); batchGraceTimer = null; }
   if (scanQuaggaStarted){ quaggaStop(); scanQuaggaStarted = false; }
   if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
   scanEngine = null;
@@ -1947,6 +1972,7 @@ function stopScan(){
 }
 function finishScan(){
   var main = scanMain, addon = scanAddon;
+  if (batchMode && main){ captureBatchItem(main, addon); resetScanSessionForNext(); return; }
   stopScan();
   if (main){
     var status = $("scanStatus");
@@ -1961,6 +1987,7 @@ function finishScan(){
   }
 }
 $("scanStopBtn").addEventListener("click", function(){
+  if (scanMain && batchMode){ captureBatchItem(scanMain, scanAddon); stopScan(); return; }
   if (scanMain) finishScan();
   else { stopScan(); $("scanStatus").textContent = ""; $("scanStatus").className = "status-msg"; }
 });
@@ -1974,6 +2001,7 @@ if (skipBtn) skipBtn.addEventListener("click", function(){ finishScan(); });
    detections of the same code are ignored once a step has its value). */
 function processScanCode(fmtRaw, rawValue){
   if (!scanRunning) return;
+  if (batchMode && batchCooldownUntil && Date.now() < batchCooldownUntil) return;
   var fmt = String(fmtRaw || "").toLowerCase().replace(/-/g, "_");
   var d = String(rawValue || "").replace(/\D/g, "");
   if (!d) return;
@@ -2134,6 +2162,162 @@ $("scanStartBtn").addEventListener("click", function(){
     else startBuiltinScan();
   });
 });
+/* ---------- batch scanning ----------
+   Batch mode turns the single-comic scan session into a stack scanner:
+   the camera stays open, each completed main+add-on pair (or a main
+   whose add-on never shows within the grace window) is captured into a
+   batch list instead of filling the form, and one tap then looks up and
+   adds the whole batch. Captures are deduped by full barcode — against
+   the batch itself and, by barcode, against the collection — and a
+   short cooldown after each capture stops the same comic still sitting
+   in front of the camera from being re-read. Processing walks the
+   batch one item at a time with Metron pacing on (batchPacingOn), the
+   same discipline as "Add all" purchases: catalog first, then a cover
+   already in the collection, then Metron. Ambiguous barcodes (several
+   comics, no clear winner) and catalog misses are NOT auto-added —
+   they stay in the list with a note to open them singly. */
+var batchMode = false, batchItems = [], batchProcessing = false;
+var batchGraceTimer = null, batchCooldownUntil = 0;
+function setBatchStatus(msg, cls){ var s = $("batchStatus"); if (s){ s.textContent = msg || ""; s.className = "status-msg " + (cls || ""); } }
+function renderBatch(){
+  var panel = $("batchPanel"); if (!panel) return;
+  panel.classList.toggle("hidden", !batchMode && !batchItems.length);
+  $("batchCount").textContent = batchItems.length;
+  $("batchList").innerHTML = batchItems.map(function(it){
+    var cls = it.status === "added" ? "" : (it.status === "error" || it.status === "notfound" || it.status === "ambiguous") ? " err" : "";
+    return '<div class="batch-row"><span class="b-code">' + esc(it.barcode) + '</span><span class="b-status' + cls + '">' + esc(it.note || "") + "</span></div>";
+  }).join("");
+  var queued = batchItems.filter(function(it){ return it.status === "queued"; }).length;
+  var btn = $("batchAddBtn");
+  btn.disabled = batchProcessing || !queued;
+  btn.style.opacity = (batchProcessing || !queued) ? ".55" : "1";
+  btn.textContent = queued ? "Add batch to collection (" + queued + ")" : "Add batch to collection";
+}
+function setBatchMode(on){
+  batchMode = !!on;
+  var t = $("batchToggleBtn");
+  if (t){ t.textContent = "Batch scan: " + (batchMode ? "On" : "Off"); t.setAttribute("aria-pressed", batchMode ? "true" : "false"); }
+  var hint = $("batchHint"); if (hint) hint.classList.toggle("hidden", !batchMode);
+  if (!batchMode && batchGraceTimer){ clearTimeout(batchGraceTimer); batchGraceTimer = null; }
+  renderBatch();
+}
+$("batchToggleBtn").addEventListener("click", function(){
+  setBatchMode(!batchMode);
+  toast(batchMode ? "Batch scan on — the camera stays open between comics." : "Batch scan off.");
+});
+function captureBatchItem(main, addon){
+  var parts = splitBarcode(main);
+  var m = parts.main || String(main || "").replace(/\D/g, "");
+  if (!m) return false;
+  var a = String(addon || "").replace(/\D/g, "").slice(0, 5) || parts.addon || "";
+  var code = a ? m + a : m;
+  batchCooldownUntil = Date.now() + 1500;
+  if (batchItems.some(function(it){ return it.barcode === code; })){
+    var st0 = $("scanStatus"); if (st0){ st0.textContent = code + " is already in this batch — point at the next comic\u2026"; st0.className = "status-msg ok"; }
+    renderBatch();
+    return false;
+  }
+  var owned = comics.some(function(c){ return String(c.barcode || "").replace(/\D/g, "") === code; });
+  batchItems.push({ main: m, addon: a, barcode: code, status: owned ? "owned" : "queued", note: owned ? "Already in your collection — will be skipped" : "Waiting to add" });
+  if (navigator.vibrate){ try{ navigator.vibrate(50); }catch(e){} }
+  var st = $("scanStatus"); if (st){ st.textContent = "Captured " + code + (owned ? " (already owned)" : "") + " — " + batchItems.length + (batchItems.length === 1 ? " comic" : " comics") + " in batch. Point at the next comic\u2026"; st.className = "status-msg ok"; }
+  renderBatch();
+  return true;
+}
+function resetScanSessionForNext(){
+  scanMain = ""; scanAddon = ""; scanPhase = "main";
+  if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
+  if (batchGraceTimer){ clearTimeout(batchGraceTimer); batchGraceTimer = null; }
+  var wrap = $("scanWrap"); if (wrap) wrap.classList.remove("addon-mode");
+  var step = $("scanAddonStep"); if (step) step.classList.add("hidden");
+  var label = $("scanGuideLabel"); if (label) label.textContent = "Center the main barcode in the box";
+}
+function batchCoverFor(c, barcode){
+  var variants = c.coverUrl ? coverUrlVariants(c.coverUrl) : [];
+  var chain = Promise.resolve("");
+  variants.forEach(function(u){ chain = chain.then(function(good){ if (good) return good; return loadImageOk(u).then(function(ok){ return ok ? u : ""; }); }); });
+  return chain.then(function(good){
+    if (good) return { url: good };
+    var series = c.seriesTitle || "", issue = c.number ? String(c.number) : "";
+    var cached = cachedCoverFor(series, issue);
+    var step = cached ? loadImageOk(cached).then(function(ok){ return ok ? cached : ""; }) : Promise.resolve("");
+    return step.then(function(cu){
+      if (cu) return { url: cu };
+      return metronCoverViaSearch(series, issue, parseInt(c.seriesStartYear, 10) || null, barcode).then(function(found){
+        if (found && found.rateLimited) return { url: "", rateLimited: true };
+        if (found && found.url) return { url: found.url, volumeId: found.volumeId || "", story: found.story || "" };
+        return { url: "" };
+      });
+    });
+  });
+}
+function processBatchItem(it){
+  it.status = "adding"; it.note = "Looking up\u2026"; renderBatch();
+  var url = "https://api.collection.id/v1/catalog/barcode?code=" + encodeURIComponent(it.main) + (it.addon ? "&addon=" + encodeURIComponent(it.addon) : "");
+  return fetchWithTimeout(url, { headers: { "Accept": "application/json" } }, 10000).then(function(r){
+    return r.json().catch(function(){ return null; }).then(function(j){ return { ok: r.ok, status: r.status, body: j }; });
+  }).then(function(res){
+    if (!res.ok){ it.status = "error"; it.note = "The catalog didn't answer (HTTP " + res.status + ") — left in the batch to retry"; return "failed"; }
+    var cands = (res.body && res.body.candidates) || [];
+    if (!cands.length){ it.status = "notfound"; it.note = "Not in the barcode catalog — open it singly to enter it by hand"; return "notfound"; }
+    if (!(cands.length === 1 || (cands[0].score || 0) >= 0.9)){ it.status = "ambiguous"; it.note = "Several comics share this barcode — open it singly and tap yours"; return "ambiguous"; }
+    var c = cands[0];
+    var p = parseBarcode(it.main, it.addon);
+    var issue = c.number ? String(c.number) : (p.issue || "");
+    if (!c.seriesTitle || !issue){ it.status = "notfound"; it.note = "The catalog hit had no series or issue — open it singly to finish by hand"; return "notfound"; }
+    var vparts = [];
+    if (c.editionName) vparts.push(c.editionName);
+    if (p.printing && p.printing !== "1") vparts.push(p.printing === "2" ? "2nd printing" : p.printing === "3" ? "3rd printing" : p.printing + "th printing");
+    var variant = vparts.join(" \u00b7 ");
+    var dup = comics.filter(function(x){ return normName(x.series) === normName(c.seriesTitle) && String(x.issue).toLowerCase() === issue.toLowerCase() && normName(x.variant) === normName(variant); })[0];
+    if (dup){ it.status = "duplicate"; it.note = "Already in your collection as " + c.seriesTitle + " #" + issue; return "duplicate"; }
+    return batchCoverFor(c, it.barcode).then(function(cov){
+      comics.push({
+        id: uid(), addedAt: Date.now(),
+        series: c.seriesTitle, issue: issue, variant: variant,
+        year: c.seriesStartYear ? String(c.seriesStartYear) : (c.coverDate || "").slice(0, 4),
+        publisher: c.publisher || p.publisher || "", story: cov.story || c.issueTitle || "",
+        condition: "", price: "", value: "", box: "", barcode: it.barcode,
+        notes: "Added by batch scan.", cover: cov.url || "", volumeId: cov.volumeId || ""
+      });
+      save("iz_comics", comics);
+      it.status = "added";
+      it.note = c.seriesTitle + " #" + issue + (cov.url ? " — added with cover" : " — added without a cover; Fetch missing covers can try later") + (cov.rateLimited ? " (Metron was rate-limiting covers)" : "");
+      return "added";
+    });
+  }).catch(function(){ it.status = "error"; it.note = "Couldn't reach the barcode catalog — left in the batch to retry"; return "failed"; });
+}
+function processBatch(){
+  if (batchProcessing) return;
+  var queue = batchItems.filter(function(it){ return it.status === "queued"; });
+  if (!queue.length){ setBatchStatus("Nothing new to add — the batch is empty, or everything in it is already owned or added."); return; }
+  batchProcessing = true; batchPacingOn = true; renderBatch();
+  setBatchStatus("Adding " + queue.length + (queue.length === 1 ? " comic" : " comics") + ", one at a time\u2026");
+  var counts = { added: 0, duplicate: 0, notfound: 0, ambiguous: 0, failed: 0 };
+  var chain = Promise.resolve();
+  queue.forEach(function(it){ chain = chain.then(function(){ return processBatchItem(it).then(function(res){ counts[res === "added" ? "added" : res]++; renderBatch(); }); }); });
+  chain.then(function(){
+    batchProcessing = false; batchPacingOn = false;
+    save("iz_comics", comics); renderAll(); renderBatch();
+    var parts = [];
+    if (counts.added) parts.push("added " + counts.added);
+    if (counts.duplicate) parts.push(counts.duplicate + " already owned");
+    if (counts.notfound) parts.push(counts.notfound + " not in the catalog");
+    if (counts.ambiguous) parts.push(counts.ambiguous + " needs a pick");
+    if (counts.failed) parts.push(counts.failed + " failed — still in the batch to retry");
+    setBatchStatus("Batch done — " + (parts.length ? parts.join(", ") : "nothing changed") + ".");
+    if (counts.added) toast("Batch scan added " + counts.added + (counts.added === 1 ? " comic." : " comics."));
+  });
+}
+$("batchAddBtn").addEventListener("click", processBatch);
+$("batchClearBtn").addEventListener("click", function(){
+  if (batchProcessing) return;
+  batchItems = batchItems.filter(function(it){ return it.status === "adding"; });
+  setBatchStatus("");
+  renderBatch();
+});
+window._izBatch = { items: function(){ return batchItems; }, capture: captureBatchItem, process: processBatch, setMode: setBatchMode, mode: function(){ return batchMode; } };
+
 /* Show the format diagnostics as soon as the page loads, not only mid-scan. */
 scanRenderFormatsNote();
 if ("BarcodeDetector" in window) scanResolveFormats();
@@ -2662,9 +2846,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.9";
+var APP_VERSION = "2026-12-01.1";
 var WHATS_NEW = [
-  "New: the Gap Finder, in the Series Runs tab. It shows how complete each run is (for example, 38 of 41 issues), lists the exact numbers you are missing, and checks them against your wishlist and your MyComicShop want list. Tap a red missing chip to add that issue to your wishlist, or use the button on a run to add all of its missing issues at once. Variant issues like 22.NOWA now count as owning their plain number, so they no longer show up as false gaps."
+  "New: Batch scanning, in the Barcode tab. Turn on \u201cBatch scan,\u201d open the camera, and scan a whole stack one after another \u2014 the camera stays open, each comic lands in the batch list (duplicates and ones you already own are flagged on the spot), and one tap on \u201cAdd batch to collection\u201d looks them all up and adds them with covers. If a comic\u2019s add-on code doesn\u2019t read within a few seconds, the main barcode is captured on its own and you move on to the next one."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
