@@ -206,6 +206,12 @@
   .batch-row .b-code{ font-weight:700; }
   .batch-row .b-status{ color:var(--muted); }
   .batch-row .b-status.err{ color:var(--red); font-weight:600; }
+  .addon-prompt{ background:var(--surface); border:2px solid var(--red); border-radius:12px; padding:12px 13px; margin-top:12px; }
+  .addon-prompt strong{ display:block; font-size:.95rem; }
+  .addon-prompt p{ font-size:.88rem; color:var(--muted); margin-top:3px; }
+  .addon-prompt .ap-row{ display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
+  .addon-prompt input{ flex:1 1 140px; }
+  .batch-row.needs-addon{ border:1px dashed var(--red); border-radius:8px; padding:6px 8px; }
   .detail-cover{ width:170px; border-radius:10px; box-shadow:var(--shadow); display:block; }
   .detail-flex{ display:flex; gap:16px; flex-wrap:wrap; }
   .detail-rows{ flex:1 1 240px; }
@@ -428,6 +434,16 @@
             <button class="btn red" type="button" id="batchAddBtn">Add batch to collection</button>
             <button class="btn" type="button" id="batchClearBtn">Clear batch</button>
           </div>
+        </div>
+        <div class="addon-prompt hidden" id="addonPrompt">
+          <strong>The camera didn't catch the add-on for <span id="addonPromptCode"></span></strong>
+          <p>The small 5-digit code beside the main barcode names the exact issue. Type those 5 digits here and this scan is complete — or skip and it will be looked up by the main barcode only.</p>
+          <div class="ap-row">
+            <input class="field-input" id="addonPromptInput" inputmode="numeric" maxlength="5" placeholder="5 digits, e.g. 02211" aria-label="Add-on digits for the last scan" />
+            <button class="btn red" type="button" id="addonPromptAddBtn">Add digits</button>
+            <button class="btn" type="button" id="addonPromptSkipBtn">Skip</button>
+          </div>
+          <p class="status-msg err" id="addonPromptStatus"></p>
         </div>
         <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. If the catalog's cover won't load, it tries Metron next (needs your Metron login and relay in Settings). Camera scanning works in two steps: first the main barcode, then — with the camera still open — the small add-on code in the narrow guide. You can always type the add-on digits below instead, or use “Use without add-on.”</p>
       </div>
@@ -2185,7 +2201,7 @@ function renderBatch(){
   $("batchCount").textContent = batchItems.length;
   $("batchList").innerHTML = batchItems.map(function(it){
     var cls = it.status === "added" ? "" : (it.status === "error" || it.status === "notfound" || it.status === "ambiguous") ? " err" : "";
-    return '<div class="batch-row"><span class="b-code">' + esc(it.barcode) + '</span><span class="b-status' + cls + '">' + esc(it.note || "") + "</span></div>";
+    return '<div class="batch-row' + (!it.addon && it.status === "queued" ? " needs-addon" : "") + '"><span class="b-code">' + esc(it.barcode) + '</span><span class="b-status' + cls + '">' + esc(it.note || "") + "</span></div>";
   }).join("");
   var queued = batchItems.filter(function(it){ return it.status === "queued"; }).length;
   var btn = $("batchAddBtn");
@@ -2205,6 +2221,51 @@ $("batchToggleBtn").addEventListener("click", function(){
   setBatchMode(!batchMode);
   toast(batchMode ? "Batch scan on — the camera stays open between comics." : "Batch scan off.");
 });
+/* ---------- add-on prompt (batch backup) ----------
+   When a batch capture lands main-only — the add-on never read within
+   the grace window, or the user skipped the add-on step — the scan
+   still counts, but a prompt card appears under the scanner asking for
+   the 5 digits by hand. It is deliberately NOT a blocking popup: the
+   camera keeps running, the next comic can be scanned, and the prompt
+   stays aimed at the item that needs digits until it is filled,
+   skipped, or replaced by a newer main-only capture. */
+var addonPromptItem = null;
+function showAddonPrompt(it){
+  addonPromptItem = it;
+  var p = $("addonPrompt"); if (!p) return;
+  $("addonPromptCode").textContent = it.main;
+  $("addonPromptInput").value = "";
+  $("addonPromptStatus").textContent = "";
+  p.classList.remove("hidden");
+}
+function hideAddonPrompt(){
+  addonPromptItem = null;
+  var p = $("addonPrompt"); if (p) p.classList.add("hidden");
+}
+$("addonPromptAddBtn").addEventListener("click", function(){
+  var it = addonPromptItem; if (!it) return;
+  var d = String($("addonPromptInput").value || "").replace(/\D/g, "");
+  if (d.length !== 5){ $("addonPromptStatus").textContent = "That's " + (d.length || "no") + (d.length === 1 ? " digit" : " digits") + " — the add-on is exactly 5 digits. They're printed in the small barcode right beside the main one."; return; }
+  var code = it.main + d;
+  var clash = batchItems.some(function(x){ return x !== it && x.barcode === code; });
+  if (clash){
+    batchItems = batchItems.filter(function(x){ return x !== it; });
+    hideAddonPrompt(); renderBatch();
+    toast("That comic is already in this batch — the duplicate scan was removed.");
+    return;
+  }
+  it.addon = d; it.barcode = code;
+  var owned = comics.some(function(c){ return String(c.barcode || "").replace(/\D/g, "") === code; });
+  if (owned){ it.status = "owned"; it.note = "Already in your collection — will be skipped"; }
+  else { it.status = "queued"; it.note = "Waiting to add — add-on typed in by hand"; }
+  hideAddonPrompt(); renderBatch();
+  toast("Add-on saved — " + code + " is complete.");
+});
+$("addonPromptSkipBtn").addEventListener("click", function(){
+  var it = addonPromptItem; if (!it) return;
+  if (it.status === "queued") it.note = "No add-on — will be looked up by main barcode only";
+  hideAddonPrompt(); renderBatch();
+});
 function captureBatchItem(main, addon){
   var parts = splitBarcode(main);
   var m = parts.main || String(main || "").replace(/\D/g, "");
@@ -2218,7 +2279,9 @@ function captureBatchItem(main, addon){
     return false;
   }
   var owned = comics.some(function(c){ return String(c.barcode || "").replace(/\D/g, "") === code; });
-  batchItems.push({ main: m, addon: a, barcode: code, status: owned ? "owned" : "queued", note: owned ? "Already in your collection — will be skipped" : "Waiting to add" });
+  batchItems.push({ main: m, addon: a, barcode: code, status: owned ? "owned" : "queued", note: owned ? "Already in your collection — will be skipped" : (!a ? "No add-on read — type the 5 digits in the prompt below the scanner, or it will be looked up by main barcode only" : "Waiting to add") });
+  var pushed = batchItems[batchItems.length - 1];
+  if (!a && !owned) showAddonPrompt(pushed);
   if (navigator.vibrate){ try{ navigator.vibrate(50); }catch(e){} }
   var st = $("scanStatus"); if (st){ st.textContent = "Captured " + code + (owned ? " (already owned)" : "") + " — " + batchItems.length + (batchItems.length === 1 ? " comic" : " comics") + " in batch. Point at the next comic\u2026"; st.className = "status-msg ok"; }
   renderBatch();
@@ -2313,6 +2376,7 @@ $("batchAddBtn").addEventListener("click", processBatch);
 $("batchClearBtn").addEventListener("click", function(){
   if (batchProcessing) return;
   batchItems = batchItems.filter(function(it){ return it.status === "adding"; });
+  if (addonPromptItem && batchItems.indexOf(addonPromptItem) === -1) hideAddonPrompt();
   setBatchStatus("");
   renderBatch();
 });
@@ -2846,9 +2910,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.1";
+var APP_VERSION = "2026-12-01.2";
 var WHATS_NEW = [
-  "New: Batch scanning, in the Barcode tab. Turn on \u201cBatch scan,\u201d open the camera, and scan a whole stack one after another \u2014 the camera stays open, each comic lands in the batch list (duplicates and ones you already own are flagged on the spot), and one tap on \u201cAdd batch to collection\u201d looks them all up and adds them with covers. If a comic\u2019s add-on code doesn\u2019t read within a few seconds, the main barcode is captured on its own and you move on to the next one."
+  "New backup for batch scanning: if the camera doesn\u2019t catch a comic\u2019s 5-digit add-on, a prompt now appears right under the scanner asking you to type those digits for that scan \u2014 the camera keeps running and your place in the stack is kept. Fill it in and the scan is complete; skip it and that comic is looked up by its main barcode only. In the batch list, scans still missing their add-on are outlined in red so none slip through quietly."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
