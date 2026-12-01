@@ -108,6 +108,16 @@
   .chip.missing{ background:transparent; color:var(--red); border:1px dashed var(--red); }
   .run-note{ font-size:.86rem; margin-top:9px; color:var(--muted); }
   .run-note strong{ color:var(--red); }
+  /* Gap finder */
+  .gap-summary{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:12px; }
+  .gap-summary h3{ font-size:1.02rem; font-weight:700; }
+  .gap-summary p{ color:var(--muted); font-size:.88rem; margin-top:4px; }
+  .gap-summary p strong{ color:var(--ink); }
+  button.chip.missing{ cursor:pointer; font:inherit; }
+  .chip.on-list{ color:var(--muted); border-style:solid; border-color:var(--line); }
+  .gap-actions{ margin-top:11px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .run-progress{ height:8px; background:var(--surface2); border-radius:999px; margin-top:10px; overflow:hidden; }
+  .run-progress > span{ display:block; height:100%; background:var(--red); border-radius:999px; }
 
   /* Wishlist */
   .wish-row{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:13px 15px; margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
@@ -289,10 +299,11 @@
 
   <!-- RUNS VIEW -->
   <section id="view-runs" class="hidden">
+    <div id="gapSummary"></div>
     <div id="runsList"></div>
     <div class="empty" id="runsEmpty">
       <h3>No series runs yet</h3>
-      <p>Once you own a few issues of a series, this view groups them into runs and flags the issue numbers you're missing in between.</p>
+      <p>Once you own a few issues of a series, the Gap Finder groups them into runs, shows how complete each run is, flags the issue numbers you're missing in between, and checks them against your wishlist and MyComicShop want list.</p>
     </div>
   </section>
 
@@ -704,22 +715,106 @@ function renderGallery(){
   }).join("");
   g.querySelectorAll("[data-detail]").forEach(function(b){ b.addEventListener("click", function(){ openDetail(b.getAttribute("data-detail")); }); });
 }
+/* ---------- gap finder ----------
+   A run's gaps are the plain issue numbers between the lowest and
+   highest number owned that aren't owned in any form. Variant-coded
+   issues ("22.NOWA", "1A") count as owning their plain number via
+   baseIssueNumber — the same rule the cover lookup uses — so a variant
+   never shows up as a false gap. Missing numbers are cross-checked
+   against the in-app wishlist and the imported MyComicShop want list. */
+var gapRuns = [];
+function gapIssueInt(issue){
+  var b = baseIssueNumber(issue);
+  return /^\d+$/.test(b) ? parseInt(b, 10) : null;
+}
+function gapListStatus(series, n){
+  var onWish = wishlist.some(function(w){ return normName(w.series) === normName(series) && gapIssueInt(w.issue) === n; });
+  var onMcs = mcsList("wantlist").some(function(w){ return normName(w.series) === normName(series) && gapIssueInt(w.issue) === n; });
+  return { wish: onWish, mcs: onMcs, any: onWish || onMcs };
+}
+function gapRangeText(missing){
+  var parts = [], i = 0;
+  while (i < missing.length){
+    var start = missing[i], end = start;
+    while (i + 1 < missing.length && missing[i + 1] === end + 1){ i++; end = missing[i]; }
+    parts.push(end > start ? "#" + start + "\u2013" + end : "#" + start);
+    i++;
+  }
+  return parts.join(", ");
+}
+function gapAddToWishlist(runIdx, n){
+  var gr = gapRuns[runIdx]; if (!gr) return;
+  if (gapListStatus(gr.title, n).any){ toast(gr.title + " #" + n + " is already on a want list."); return; }
+  wishlist.push({ id: uid(), series: gr.title, issue: String(n), year: gr.year ? String(gr.year) : "", publisher: gr.publisher || "", max: "", notes: "Added from Gap Finder" });
+  save("iz_wishlist", wishlist);
+  renderAll();
+  toast("Added " + gr.title + " #" + n + " to your wishlist.");
+}
 function renderRuns(){
   var groups = {}, order = [];
   comics.forEach(function(c){ var k = normName(c.series) + "|" + (c.volumeId || "") + "|" + (c.year || ""); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, items: [] }; order.push(k); } groups[k].items.push(c); });
   order.sort(function(a,b){ return normName(groups[a].title).localeCompare(normName(groups[b].title)); });
   $("runsEmpty").style.display = comics.length === 0 ? "block" : "none";
-  $("runsList").innerHTML = order.map(function(k){
+  gapRuns = [];
+  var totalMissing = 0, seriesWithGaps = 0, closest = null;
+  var cards = order.map(function(k){
     var gr = groups[k];
-    var nums = gr.items.map(function(c){ return parseFloat(c.issue); }).filter(function(n){ return !isNaN(n); });
-    var owned = {}; gr.items.forEach(function(c){ owned[String(c.issue)] = true; });
-    var missing = [];
-    if (nums.length > 1){ var min = Math.floor(Math.min.apply(null, nums)), max = Math.ceil(Math.max.apply(null, nums)); for (var i = min; i <= max; i++){ if (!owned[String(i)]) missing.push(i); } }
-    var chips = gr.items.slice().sort(function(a,b){ return (parseFloat(a.issue)||0) - (parseFloat(b.issue)||0); }).map(function(c){ return '<span class="chip">#' + esc(c.issue) + "</span>"; }).join("") + missing.map(function(m){ return '<span class="chip missing">#' + m + " missing</span>"; }).join("");
     var years = gr.items.map(function(c){ return parseInt(c.year); }).filter(Boolean);
     var yr = years.length ? Math.min.apply(null, years) : "";
-    return '<div class="run-card"><h3>' + esc(gr.title) + (yr ? " — " + yr : "") + '</h3><p class="run-sub">' + esc(gr.publisher || "") + (gr.publisher ? " · " : "") + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + ' owned</p><div class="issue-chips">' + chips + '</div>' + (missing.length ? '<p class="run-note"><strong>Gaps:</strong> missing ' + missing.map(function(m){ return "#" + m; }).join(", ") + " between #" + Math.min.apply(null, nums) + " and #" + Math.max.apply(null, nums) + ".</p>" : (nums.length > 1 ? '<p class="run-note">No gaps in this stretch — nice run.</p>' : "")) + "</div>";
+    var ownedInts = {}, extras = [];
+    gr.items.forEach(function(c){ var n = gapIssueInt(c.issue); if (n === null){ extras.push(c); } else { (ownedInts[n] = ownedInts[n] || []).push(c); } });
+    var ints = Object.keys(ownedInts).map(function(s){ return parseInt(s, 10); }).sort(function(a,b){ return a - b; });
+    var missing = [], min = null, max = null, span = 0, pct = null;
+    if (ints.length){
+      min = ints[0]; max = ints[ints.length - 1]; span = max - min + 1;
+      for (var i = min; i <= max; i++){ if (!ownedInts[i]) missing.push(i); }
+      pct = Math.round(ints.length / span * 100);
+    }
+    var runIdx = gapRuns.length;
+    gapRuns.push({ title: gr.title, publisher: gr.publisher, year: yr, missing: missing.slice() });
+    totalMissing += missing.length;
+    if (missing.length) seriesWithGaps++;
+    if (missing.length && ints.length >= 2 && pct !== null && (!closest || pct > closest.pct || (pct === closest.pct && missing.length < closest.missing.length))) closest = { title: gr.title, pct: pct, missing: missing };
+    var chips = "";
+    if (ints.length){
+      for (var n = min; n <= max; n++){
+        if (ownedInts[n]){ ownedInts[n].slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ chips += '<span class="chip">#' + esc(c.issue) + "</span>"; }); }
+        else {
+          var st = gapListStatus(gr.title, n);
+          if (st.any) chips += '<span class="chip missing on-list">#' + n + " missing \u00b7 " + (st.mcs && st.wish ? "on both lists" : st.mcs ? "on MyComicShop list" : "on wishlist") + "</span>";
+          else chips += '<button class="chip missing" type="button" data-gap-add="' + runIdx + ":" + n + '" title="Add to wishlist">#' + n + " missing \u00b7 tap to hunt</button>";
+        }
+      }
+    }
+    extras.slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ chips += '<span class="chip">#' + esc(c.issue) + "</span>"; });
+    var notListed = missing.filter(function(n){ return !gapListStatus(gr.title, n).any; });
+    var sub = esc(gr.publisher || "") + (gr.publisher ? " \u00b7 " : "") + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + " owned";
+    if (span >= 2) sub += " \u00b7 " + ints.length + " of " + span + " issues between #" + min + " and #" + max + " \u00b7 " + pct + "%";
+    var html = '<div class="run-card"><h3>' + esc(gr.title) + (yr ? " \u2014 " + yr : "") + '</h3><p class="run-sub">' + sub + "</p>";
+    if (span >= 2) html += '<div class="run-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>';
+    html += '<div class="issue-chips">' + chips + "</div>";
+    if (missing.length) html += '<p class="run-note">Missing: <strong>' + esc(gapRangeText(missing)) + "</strong></p>";
+    else if (span >= 2) html += '<p class="run-note">Complete \u2014 no gaps between #' + min + " and #" + max + ".</p>";
+    if (notListed.length) html += '<div class="gap-actions"><button class="btn small" type="button" data-gap-add-all="' + runIdx + '">Add all ' + notListed.length + (notListed.length === 1 ? " missing issue" : " missing issues") + " to wishlist</button></div>";
+    html += "</div>";
+    return html;
   }).join("");
+  var gs = $("gapSummary");
+  if (!comics.length){ gs.innerHTML = ""; }
+  else if (!totalMissing){ gs.innerHTML = '<div class="gap-summary"><h3>Gap Finder</h3><p>No gaps \u2014 every series you own is complete between its first and last issue. Nice collecting.</p></div>'; }
+  else {
+    gs.innerHTML = '<div class="gap-summary"><h3>Gap Finder</h3><p>You have <strong>' + totalMissing + (totalMissing === 1 ? " missing issue" : " missing issues") + "</strong> across <strong>" + seriesWithGaps + (seriesWithGaps === 1 ? " series" : " series") + "</strong>."
+      + (closest ? " Closest to complete: <strong>" + esc(closest.title) + "</strong> \u2014 " + closest.pct + "% there, missing " + esc(gapRangeText(closest.missing)) + "." : "")
+      + "</p><p>Red dashed chips are gaps. Tap one to add that issue to your wishlist; grey chips are gaps already on your wishlist or MyComicShop want list.</p></div>";
+  }
+  $("runsList").innerHTML = cards;
+  $("runsList").querySelectorAll("[data-gap-add]").forEach(function(b){ b.addEventListener("click", function(){ var p = b.getAttribute("data-gap-add").split(":"); gapAddToWishlist(parseInt(p[0], 10), parseInt(p[1], 10)); }); });
+  $("runsList").querySelectorAll("[data-gap-add-all]").forEach(function(b){ b.addEventListener("click", function(){
+    var gr = gapRuns[parseInt(b.getAttribute("data-gap-add-all"), 10)]; if (!gr) return;
+    var added = 0;
+    gr.missing.forEach(function(n){ if (!gapListStatus(gr.title, n).any){ wishlist.push({ id: uid(), series: gr.title, issue: String(n), year: gr.year ? String(gr.year) : "", publisher: gr.publisher || "", max: "", notes: "Added from Gap Finder" }); added++; } });
+    if (added){ save("iz_wishlist", wishlist); renderAll(); toast("Added " + added + (added === 1 ? " missing issue" : " missing issues") + " from " + gr.title + " to your wishlist."); }
+  }); });
 }
 function renderWish(){
   $("wishEmpty").style.display = wishlist.length === 0 ? "block" : "none";
@@ -2567,9 +2662,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-11-30.8";
+var APP_VERSION = "2026-11-30.9";
 var WHATS_NEW = [
-  "One more cover-matching fix, aimed at All New X-Men #22.NOWA: that issue was printed and cataloged as “22.NOW” (its All-New Marvel NOW! branding is part of the number), so asking Metron for plain #22 could never match it. The lookup now also asks under the printed “.NOW” number — and if a number search still comes up empty, it scans the series' own issue list and matches the number on this side. Run Fetch missing covers again to pick it up."
+  "New: the Gap Finder, in the Series Runs tab. It shows how complete each run is (for example, 38 of 41 issues), lists the exact numbers you are missing, and checks them against your wishlist and your MyComicShop want list. Tap a red missing chip to add that issue to your wishlist, or use the button on a run to add all of its missing issues at once. Variant issues like 22.NOWA now count as owning their plain number, so they no longer show up as false gaps."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
