@@ -103,6 +103,9 @@
   .run-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:12px; }
   .run-card h3{ font-size:1.02rem; font-weight:700; }
   .run-card .run-sub{ color:var(--muted); font-size:.86rem; margin-top:2px; }
+  .event-card{ border:2px solid var(--red); }
+  .event-sub{ margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  .event-sub h4{ font-size:1rem; font-weight:700; }
   .issue-chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   .chip{ border-radius:7px; padding:4px 9px; font-size:.82rem; font-weight:600; background:var(--surface2); color:var(--ink); border:1px solid var(--line); min-height:2rem; display:inline-flex; align-items:center; }
   .chip.missing{ background:transparent; color:var(--red); border:1px dashed var(--red); }
@@ -793,6 +796,27 @@ function gapAddToWishlist(runIdx, n){
   renderAll();
   toast("Added " + gr.title + " #" + n + " to your wishlist.");
 }
+/* ---------- event runs ----------
+   Some "runs" are really one crossover event told across many titles:
+   Age of Apocalypse (1995) replaced the regular X-Men titles for four
+   months, so Amazing X-Men, Astonishing X-Men, Gambit & the X-Ternals,
+   Weapon X and the rest are chapters of one run, not separate series.
+   When two or more titles from a known event are owned, Series Runs
+   groups them under one event card — each title keeps its own section
+   (covers, chips, gaps) inside it. Titles are matched in normName form
+   (which drops "the" and punctuation) AND by year, so the 2013 Amazing
+   X-Men or the 2004 Astonishing X-Men are never pulled in. */
+var EVENT_GROUPS = [
+  { name: "Age of Apocalypse", years: [1995], titles: ["amazing x men", "astonishing x men", "gambit x ternals", "gambit and x ternals", "weapon x", "factor x", "x man", "x universe", "generation next", "x calibre", "x men chronicles", "age of apocalypse chosen", "age of apocalypse", "x men alpha", "x men omega"] }
+];
+function eventForGroup(title, year){
+  var nn = normName(title), y = parseInt(year, 10);
+  for (var i = 0; i < EVENT_GROUPS.length; i++){
+    var ev = EVENT_GROUPS[i];
+    if (ev.years.indexOf(y) !== -1 && ev.titles.indexOf(nn) !== -1) return ev;
+  }
+  return null;
+}
 function renderRuns(){
   var groups = {}, order = [];
   comics.forEach(function(c){ var k = normName(c.series) + "|" + (c.volumeId || "") + "|" + (c.year || ""); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, items: [] }; order.push(k); } groups[k].items.push(c); });
@@ -800,7 +824,7 @@ function renderRuns(){
   $("runsEmpty").style.display = comics.length === 0 ? "block" : "none";
   gapRuns = [];
   var totalMissing = 0, seriesWithGaps = 0, closest = null;
-  var cards = order.map(function(k){
+  var infos = order.map(function(k){
     var gr = groups[k];
     var years = gr.items.map(function(c){ return parseInt(c.year); }).filter(Boolean);
     var yr = years.length ? Math.min.apply(null, years) : "";
@@ -841,16 +865,34 @@ function renderRuns(){
     var notListed = missing.filter(function(n){ return !gapListStatus(gr.title, n).any; });
     var sub = esc(gr.publisher || "") + (gr.publisher ? " \u00b7 " : "") + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + " owned";
     if (span >= 2) sub += " \u00b7 " + ints.length + " of " + span + " issues between #" + min + " and #" + max + " \u00b7 " + pct + "%";
-    var html = '<div class="run-card"><h3>' + esc(gr.title) + (yr ? " \u2014 " + yr : "") + '</h3><p class="run-sub">' + sub + "</p>";
-    if (span >= 2) html += '<div class="run-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>';
-    if (tiles) html += '<div class="run-covers">' + tiles + "</div>";
-    html += '<div class="issue-chips">' + chips + "</div>";
-    if (missing.length) html += '<p class="run-note">Missing: <strong>' + esc(gapRangeText(missing)) + "</strong></p>";
-    else if (span >= 2) html += '<p class="run-note">Complete \u2014 no gaps between #' + min + " and #" + max + ".</p>";
-    if (notListed.length) html += '<div class="gap-actions"><button class="btn small" type="button" data-gap-add-all="' + runIdx + '">Add all ' + notListed.length + (notListed.length === 1 ? " missing issue" : " missing issues") + " to wishlist</button></div>";
-    html += "</div>";
-    return html;
-  }).join("");
+    var body = "";
+    if (span >= 2) body += '<div class="run-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>';
+    if (tiles) body += '<div class="run-covers">' + tiles + "</div>";
+    body += '<div class="issue-chips">' + chips + "</div>";
+    if (missing.length) body += '<p class="run-note">Missing: <strong>' + esc(gapRangeText(missing)) + "</strong></p>";
+    else if (span >= 2) body += '<p class="run-note">Complete \u2014 no gaps between #' + min + " and #" + max + ".</p>";
+    if (notListed.length) body += '<div class="gap-actions"><button class="btn small" type="button" data-gap-add-all="' + runIdx + '">Add all ' + notListed.length + (notListed.length === 1 ? " missing issue" : " missing issues") + " to wishlist</button></div>";
+    return { title: gr.title, publisher: gr.publisher, year: yr, items: gr.items, missing: missing, span: span, pct: pct, sub: sub, body: body, event: null };
+  });
+  var byEvent = {}, standalone = [];
+  infos.forEach(function(info){ info.event = eventForGroup(info.title, info.year); if (info.event){ (byEvent[info.event.name] = byEvent[info.event.name] || []).push(info); } });
+  var activeEvents = {};
+  Object.keys(byEvent).forEach(function(name){ if (byEvent[name].length >= 2) activeEvents[name] = byEvent[name]; });
+  infos.forEach(function(info){ if (!info.event || !activeEvents[info.event.name]) standalone.push(info); });
+  function runCardHTML(info){
+    return '<div class="run-card"><h3>' + esc(info.title) + (info.year ? " \u2014 " + info.year : "") + '</h3><p class="run-sub">' + info.sub + "</p>" + info.body + "</div>";
+  }
+  var parts = [];
+  Object.keys(activeEvents).sort().forEach(function(name){
+    var members = activeEvents[name].slice().sort(function(a,b){ return normName(a.title).localeCompare(normName(b.title)); });
+    var ev = members[0].event;
+    var tot = members.reduce(function(a,m){ return a + m.items.length; }, 0);
+    var evMiss = members.reduce(function(a,m){ return a + m.missing.length; }, 0);
+    var inner = members.map(function(m){ return '<div class="event-sub"><h4>' + esc(m.title) + (m.year ? " \u2014 " + m.year : "") + '</h4><p class="run-sub">' + m.sub + "</p>" + m.body + "</div>"; }).join("");
+    parts.push('<div class="run-card event-card"><h3>' + esc(ev.name) + (ev.years.length === 1 ? " \u2014 " + ev.years[0] : "") + '</h3><p class="run-sub">Event run \u00b7 ' + tot + (tot === 1 ? " issue" : " issues") + " owned across " + members.length + " titles" + (evMiss ? " \u00b7 " + evMiss + (evMiss === 1 ? " missing issue" : " missing issues") + " within their spans" : " \u00b7 no gaps within their spans") + "</p>" + inner + "</div>");
+  });
+  standalone.forEach(function(info){ parts.push(runCardHTML(info)); });
+  var cards = parts.join("");
   var gs = $("gapSummary");
   if (!comics.length){ gs.innerHTML = ""; }
   else if (!totalMissing){ gs.innerHTML = '<div class="gap-summary"><h3>Gap Finder</h3><p>No gaps \u2014 every series you own is complete between its first and last issue. Nice collecting.</p></div>'; }
@@ -2927,9 +2969,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.3";
+var APP_VERSION = "2026-12-01.4";
 var WHATS_NEW = [
-  "Series Runs now shows covers: each run has a cover strip with your comics in issue order \u2014 tap a cover to open that comic \u2014 and the issues you\u2019re missing appear in the strip as red dashed placeholder tiles, so you can see the gaps in a run at a glance. The issue chips and Gap Finder summary below the covers work exactly as before."
+  "Series Runs now groups crossover events: the 1995 Age of Apocalypse titles \u2014 Amazing X-Men, Astonishing X-Men, Gambit & the X-Ternals, Weapon X, Factor X, X-Man and the rest \u2014 appear together under one \u201cAge of Apocalypse \u2014 1995\u201d card, each title keeping its own covers and gap tracking inside it. Same-named series from other years (like the 2013 Amazing X-Men) stay separate, as they should."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
