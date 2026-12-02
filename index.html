@@ -575,13 +575,14 @@
       </ol>
       <p style="font-size:.88rem;color:var(--muted);margin-bottom:8px">Your login only travels between this device and your own relay. The relay forwards <em>/metron/…</em> to Metron (passing your login along) and adds the permission headers browsers require. Cover images still load directly — only API calls use the relay.</p>
       <label class="flabel" for="relayCodeBox">Worker code — copy all of it</label>
-      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — relay (v3.1)
-// Metron proxy (unchanged from v2) + MyComicShop live prices.
-// Routes: /metron/... and /api/... proxy to Metron.
-// /mcs-prices?series=NAME&amp;year=YYYY reads MyComicShop's public pages
-// and returns what they charge for every issue of that series, by grade.
-// v3.1: fuller browser headers on MyComicShop fetches, and diagnostics
-// in the response when a series can't be resolved.
+      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — relay (v3.2)
+// Metron proxy + MyComicShop live prices.
+// /metron/... and /api/... proxy to Metron.
+// /mcs-prices?series=NAME&amp;year=YYYY returns MyComicShop prices by grade.
+// /fetch?url=&lt;mycomicshop url&gt; passes a page through (browser-style).
+// v3.2: the relay now keeps MyComicShop cookies and follows the tiny
+// redirect stub MyComicShop serves to non-browser visitors, instead of
+// reading that stub as an empty results page.
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -601,6 +602,18 @@ export default {
         return new Response(JSON.stringify({ ok: false, error: String(e &amp;&amp; e.message ? e.message : e) }), { headers: { ...cors, "Content-Type": "application/json" } });
       }
     }
+    if (url.pathname === "/fetch") {
+      const target = url.searchParams.get("url") || "";
+      if (!/^https:\/\/(www\.)?mycomicshop\.com\//i.test(target)) {
+        return new Response(JSON.stringify({ ok: false, error: "Only MyComicShop URLs are allowed" }), { headers: { ...cors, "Content-Type": "application/json" } });
+      }
+      try {
+        const r = await mcsFetch(target);
+        return new Response(r.text, { headers: { ...cors, "Content-Type": "text/html; charset=utf-8" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e &amp;&amp; e.message ? e.message : e) }), { headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
     let target = null;
     if (url.pathname.startsWith("/metron/")) {
       target = "https://metron.cloud" + url.pathname.slice("/metron".length) + url.search;
@@ -612,7 +625,7 @@ export default {
         headers: { ...cors, "Content-Type": "text/plain" }
       });
     }
-    const fwd = { "User-Agent": "IssueZeroRelay/3.1" };
+    const fwd = { "User-Agent": "IssueZeroRelay/3.2" };
     const auth = request.headers.get("Authorization");
     if (auth) fwd["Authorization"] = auth;
     const resp = await fetch(target, { headers: fwd });
@@ -628,6 +641,34 @@ const MCS_UA = {
   "Accept-Language": "en-US,en;q=0.9",
   "Referer": "https://www.mycomicshop.com/"
 };
+
+let mcsCookies = "";
+
+async function mcsFetch(u) {
+  const headers = Object.assign({}, MCS_UA);
+  if (mcsCookies) headers["Cookie"] = mcsCookies;
+  let resp = await fetch(u, { headers: headers });
+  try {
+    const sc = resp.headers.getSetCookie ? resp.headers.getSetCookie() : [];
+    if (sc &amp;&amp; sc.length) mcsCookies = sc.map(function (c) { return c.split(";")[0]; }).join("; ");
+  } catch (e) {}
+  let text = await resp.text();
+  if (text.length &lt; 1000) {
+    const mm = text.match(/url=([^"'&gt;\s]+)/i) || text.match(/location\.href\s*=\s*["']([^"']+)["']/i) || text.match(/window\.location\s*=\s*["']([^"']+)["']/i);
+    if (mm) {
+      const next = new URL(mm[1], u).toString();
+      const h2 = Object.assign({}, MCS_UA);
+      if (mcsCookies) h2["Cookie"] = mcsCookies;
+      resp = await fetch(next, { headers: h2 });
+      try {
+        const sc2 = resp.headers.getSetCookie ? resp.headers.getSetCookie() : [];
+        if (sc2 &amp;&amp; sc2.length) mcsCookies = sc2.map(function (c) { return c.split(";")[0]; }).join("; ");
+      } catch (e) {}
+      text = await resp.text();
+    }
+  }
+  return { resp: resp, text: text };
+}
 
 function normTitle(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -649,14 +690,16 @@ async function mcsPrices(url) {
   const series = (url.searchParams.get("series") || "").trim();
   const year = (url.searchParams.get("year") || "").trim();
   if (!series) return { ok: false, error: "Missing series name" };
-  const searchResp = await fetch("https://www.mycomicshop.com/search?q=" + encodeURIComponent(series), { headers: MCS_UA });
-  if (!searchResp.ok) return { ok: false, error: "MyComicShop search returned HTTP " + searchResp.status };
-  const searchHtml = await searchResp.text();
+  await mcsFetch("https://www.mycomicshop.com/");
+  const searchRes = await mcsFetch("https://www.mycomicshop.com/search?q=" + encodeURIComponent(series));
+  const searchHtml = searchRes.text;
   const diag = {
-    searchStatus: searchResp.status,
-    searchFinalUrl: searchResp.url || "",
+    searchStatus: searchRes.resp.status,
+    searchFinalUrl: searchRes.resp.url || "",
     htmlLen: searchHtml.length,
     rawTidCount: (searchHtml.match(/tid=\d+/gi) || []).length,
+    cookiesSeen: mcsCookies ? "yes" : "no",
+    rawHtml: searchHtml.slice(0, 600),
     textStart: stripTags(searchHtml).slice(0, 240)
   };
   const want = normTitle(series);
@@ -673,9 +716,9 @@ async function mcsPrices(url) {
   if (!pick) for (const L of links) { if (normTitle(L.text).startsWith(want)) { pick = L; break; } }
   if (!pick &amp;&amp; links.length) pick = links[0];
   if (!pick) return { ok: false, error: "Series not found on MyComicShop", diag: diag };
-  const pageResp = await fetch("https://www.mycomicshop.com/search?minyr=1901&amp;tid=" + pick.tid + "&amp;mingr=0", { headers: MCS_UA });
-  if (!pageResp.ok) return { ok: false, error: "MyComicShop series page returned HTTP " + pageResp.status, diag: diag };
-  const text = stripTags(await pageResp.text());
+  const pageRes = await mcsFetch("https://www.mycomicshop.com/search?minyr=1901&amp;tid=" + pick.tid + "&amp;mingr=0");
+  if (!pageRes.resp.ok) return { ok: false, error: "MyComicShop series page returned HTTP " + pageRes.resp.status, diag: diag };
+  const text = stripTags(pageRes.text);
   diag.seriesPageLen = text.length;
   diag.seriesTextStart = text.slice(0, 240);
   const issues = {};
@@ -3426,9 +3469,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.11";
+var APP_VERSION = "2026-12-01.12";
 var WHATS_NEW = [
-  "Small fix under the hood: the relay code in Settings is refreshed to v3.1 so live MyComicShop prices resolve series more reliably. If you already deployed the v3 relay code, this one replaces it the same way \u2014 or just ask Jarvis to do it for you."
+  "Relay code updated to v3.2: it now talks to MyComicShop the way a browser does (cookies and all), which should unstick live prices. If live prices still say a series was not found, ask Jarvis \u2014 he can deploy this one for you too."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
