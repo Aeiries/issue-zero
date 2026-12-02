@@ -104,6 +104,12 @@
   .run-card h3{ font-size:1.02rem; font-weight:700; }
   .run-card .run-sub{ color:var(--muted); font-size:.86rem; margin-top:2px; }
   .event-card{ border:2px solid var(--red); }
+  .pick-wrap{ position:relative; }
+  .pick-input{ padding-right:46px; }
+  .pick-btn{ position:absolute; right:5px; top:50%; transform:translateY(-50%); width:36px; height:36px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font-size:1rem; line-height:1; cursor:pointer; }
+  .pick-list{ position:absolute; left:0; right:0; top:calc(100% + 4px); max-height:230px; overflow-y:auto; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.25); z-index:80; }
+  .pick-item{ display:block; width:100%; text-align:left; padding:11px 12px; background:none; border:none; border-bottom:1px solid var(--line); color:var(--ink); font-size:.95rem; cursor:pointer; }
+  .pick-item:last-child{ border-bottom:none; }
   .event-block{ border-top:3px solid var(--red); padding-top:8px; }
   .event-block .event-sub{ margin-top:14px; }
   .event-block .event-sub .cover-grid{ margin-top:8px; }
@@ -477,13 +483,13 @@
       <input type="hidden" id="fCoverUrl" />
       <input type="hidden" id="fVolumeId" />
       <div class="form-grid">
-        <div class="span2m"><label class="flabel" for="fSeries">Series *</label><input class="field-input" id="fSeries" required placeholder="Official series name" list="seriesList" /><datalist id="seriesList"></datalist></div>
+        <div class="span2m"><label class="flabel" for="fSeries">Series *</label><div class="pick-wrap"><input class="field-input pick-input" id="fSeries" required placeholder="Official series name" /><button class="pick-btn" type="button" id="seriesPickBtn" aria-label="Pick from your series">&#9660;</button><div class="pick-list hidden" id="seriesPickList"></div></div></div>
         <div><label class="flabel" for="fIssue">Issue # *</label><input class="field-input" id="fIssue" required placeholder="e.g. 10" /></div>
         <div><label class="flabel" for="fYear">Year</label><input class="field-input" id="fYear" inputmode="numeric" placeholder="e.g. 2023" /></div>
         <div class="span2m"><label class="flabel" for="fVariant">Variant</label><input class="field-input" id="fVariant" placeholder="e.g. Variant cover B, Foil, Newsstand" /></div>
         <div class="span2m"><label class="flabel" for="fPublisher">Publisher</label><input class="field-input" id="fPublisher" placeholder="e.g. Marvel Comics" /></div>
         <div class="full"><label class="flabel" for="fStory">Story title</label><input class="field-input" id="fStory" placeholder="e.g. Twilight Dreaming, Part Four" /></div>
-        <div class="full"><label class="flabel" for="fEvent">Event / story arc</label><input class="field-input" id="fEvent" list="eventList" placeholder="e.g. Age of Apocalypse \u2014 leave blank if none" /><datalist id="eventList"></datalist></div>
+        <div class="full"><label class="flabel" for="fEvent">Event / story arc</label><div class="pick-wrap"><input class="field-input pick-input" id="fEvent" placeholder="e.g. Age of Apocalypse — leave blank if none" /><button class="pick-btn" type="button" id="eventPickBtn" aria-label="Pick an event or series">&#9660;</button><div class="pick-list hidden" id="eventPickList"></div></div></div>
         <div><label class="flabel" for="fCondition">Condition / grade</label>
           <select class="field-input" id="fCondition" style="width:100%">
             <option value="">Not graded</option><option>Near Mint (NM)</option><option>Very Fine (VF)</option><option>Fine (FN)</option><option>Very Good (VG)</option><option>Good (GD)</option><option>Fair (FR)</option><option>Poor (PR)</option><option>CGC 9.8</option><option>CGC 9.6</option><option>CGC 9.4</option><option>CGC 9.0</option><option>CGC 8.0</option><option>CGC 7.0</option><option>CGC 6.0</option><option>CGC 5.0</option>
@@ -850,6 +856,7 @@ var EVENT_GROUPS = [
    title naming the arc counts (the 2000 "Ages of Apocalypse" chapters
    ran inside Uncanny X-Men, Wolverine and other ongoing titles, so
    title+year matching can never see them). */
+var pickSeriesNames = [], pickEventNames = [];
 function comicEvent(c){
   if (c.event && String(c.event).trim()) return { name: String(c.event).trim() };
   var st = (c.story || "").toLowerCase();
@@ -1108,8 +1115,10 @@ function openAdd(editId){
   EVENT_GROUPS.forEach(function(e){ evPush(e.name); });
   comics.forEach(function(x){ evPush(x.event); });
   seriesNames.forEach(evPush);
-  $("eventList").innerHTML = evNames.map(function(n){ return '<option value="' + esc(n) + '"></option>'; }).join("");
-  $("seriesList").innerHTML = seriesNames.map(function(n){ return '<option value="' + esc(n) + '"></option>'; }).join("");
+  pickSeriesNames = seriesNames;
+  pickEventNames = evNames;
+  $("seriesPickList").classList.add("hidden");
+  $("eventPickList").classList.add("hidden");
   updateCoverPreview();
   openOverlay("addOverlay");
 }
@@ -1159,6 +1168,25 @@ $("comicForm").addEventListener("submit", function(e){
   }
   save("iz_comics", comics); closeOverlay("addOverlay"); renderAll();
 });
+/* In-app pick lists for the Series and Event fields. A native datalist
+   only suggests while typing and often never opens inside the sheet on
+   Android, so the \u25bc button opens a real tappable list instead,
+   filled from the names openAdd collected from the collection. */
+function setupPicker(btnId, listId, inputId, getNames){
+  var btn = $(btnId), list = $(listId), input = $(inputId);
+  if (!btn || !list || !input) return;
+  btn.addEventListener("click", function(){
+    if (!list.classList.contains("hidden")){ list.classList.add("hidden"); return; }
+    var names = getNames();
+    if (!names.length){ toast("Nothing to pick from yet \u2014 type it in."); return; }
+    list.innerHTML = names.map(function(n){ return '<button class="pick-item" type="button">' + esc(n) + "</button>"; }).join("");
+    list.querySelectorAll(".pick-item").forEach(function(b){ b.addEventListener("click", function(){ input.value = b.textContent; list.classList.add("hidden"); input.dispatchEvent(new Event("input", { bubbles: true })); }); });
+    list.classList.remove("hidden");
+  });
+  document.addEventListener("click", function(e){ if (!list.classList.contains("hidden") && e.target !== btn && e.target !== input && !list.contains(e.target)) list.classList.add("hidden"); });
+}
+setupPicker("seriesPickBtn", "seriesPickList", "fSeries", function(){ return pickSeriesNames; });
+setupPicker("eventPickBtn", "eventPickList", "fEvent", function(){ return pickEventNames; });
 $("dupAnywayBtn").addEventListener("click", function(){ $("comicForm").requestSubmit(); });
 $("dupCancelBtn").addEventListener("click", function(){ pendingDup = false; $("dupWarn").classList.remove("show"); });
 
@@ -3031,9 +3059,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.7";
+var APP_VERSION = "2026-12-01.8";
 var WHATS_NEW = [
-  "The Event / story arc dropdown in the Add and Edit forms is no longer just Age of Apocalypse: it now lists the known events, every event tag already in your collection, and every series you own \u2014 rebuilt from your collection each time the form opens, so series from books you add later show up automatically. The Series field gets the same list, so typing a series you already own autocompletes to the exact spelling you used before."
+  "The Series and Event fields in Add/Edit comic now have a real dropdown: tap the \u25bc button beside either field and a list opens with your events and every series in your collection \u2014 tap one to fill the field, or just keep typing as before. (The old suggestion style only appeared while typing and often never opened on Android.) The Event field\u2019s placeholder text is also fixed \u2014 it was showing a raw code instead of a dash."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
