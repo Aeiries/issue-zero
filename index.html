@@ -104,6 +104,9 @@
   .run-card h3{ font-size:1.02rem; font-weight:700; }
   .run-card .run-sub{ color:var(--muted); font-size:.86rem; margin-top:2px; }
   .event-card{ border:2px solid var(--red); }
+  .event-block{ border-top:3px solid var(--red); padding-top:8px; }
+  .event-block .event-sub{ margin-top:14px; }
+  .event-block .event-sub .cover-grid{ margin-top:8px; }
   .event-sub{ margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
   .event-sub h4{ font-size:1rem; font-weight:700; }
   .issue-chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
@@ -296,6 +299,10 @@
     <div class="toolbar">
       <input class="field-input search" id="searchInput" type="search" placeholder="Search series, issue, story, box…" aria-label="Search collection" />
       <select class="field-input" id="pubFilter" aria-label="Filter by publisher"><option value="">All publishers</option></select>
+      <select class="field-input" id="groupSelect" aria-label="Group collection by">
+        <option value="series">Group: Series</option>
+        <option value="event">Group: Run / Event</option>
+      </select>
       <select class="field-input" id="sortSelect" aria-label="Sort collection">
         <option value="series-az">Series A–Z</option>
         <option value="series-za">Series Z–A</option>
@@ -750,15 +757,43 @@ function renderGallery(){
   var g = $("gallery");
   $("emptyState").style.display = comics.length === 0 ? "block" : "none";
   if (!list.length){ g.innerHTML = comics.length ? '<p style="color:var(--muted);margin-top:18px">No comics match that search or filter.</p>' : ""; return; }
-  var groups = {}, order = [];
-  list.forEach(function(c){ var k = normName(c.series); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, items: [] }; order.push(k); } groups[k].items.push(c); });
-  g.innerHTML = order.map(function(k){
-    var gr = groups[k];
-    var cards = gr.items.map(function(c){
-      return '<button class="cover-card" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="cover-meta"><span class="iss">#' + esc(c.issue) + '</span><br/><span class="yr">' + esc(c.year || "") + '</span>' + (c.variant ? '<br/><span class="var">' + esc(c.variant) + "</span>" : "") + "</span></button>";
-    }).join("");
-    return '<section class="series-block"><div class="series-head"><h2>' + esc(gr.title) + '</h2><span class="count">' + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + '</span>' + (gr.publisher ? '<span class="pub">' + esc(gr.publisher) + "</span>" : "") + '</div><div class="cover-grid">' + cards + "</div></section>";
-  }).join("");
+  var mode = load("iz_group_mode", "series");
+  var gsel = $("groupSelect"); if (gsel) gsel.value = mode;
+  function cardFor(c){
+    return '<button class="cover-card" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="cover-meta"><span class="iss">#' + esc(c.issue) + '</span><br/><span class="yr">' + esc(c.year || "") + '</span>' + (c.variant ? '<br/><span class="var">' + esc(c.variant) + "</span>" : "") + "</span></button>";
+  }
+  function seriesSection(title, items, publisher){
+    return '<section class="series-block"><div class="series-head"><h2>' + esc(title) + '</h2><span class="count">' + items.length + (items.length === 1 ? " issue" : " issues") + '</span>' + (publisher ? '<span class="pub">' + esc(publisher) + "</span>" : "") + '</div><div class="cover-grid">' + items.map(cardFor).join("") + "</div></section>";
+  }
+  var html = "";
+  if (mode === "event"){
+    var groups = {}, order = [];
+    list.forEach(function(c){ var k = normName(c.series) + "|" + (c.year || ""); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, year: c.year || "", items: [] }; order.push(k); } groups[k].items.push(c); });
+    var byEvent = {}, standaloneSubs = [];
+    order.forEach(function(k){ var gr = groups[k]; gr.event = eventForGroup(gr.title, gr.year); if (gr.event){ (byEvent[gr.event.name] = byEvent[gr.event.name] || []).push(gr); } });
+    var active = {};
+    Object.keys(byEvent).forEach(function(n){ if (byEvent[n].length >= 2) active[n] = byEvent[n]; });
+    order.forEach(function(k){ var gr = groups[k]; if (!gr.event || !active[gr.event.name]) standaloneSubs.push(gr); });
+    var merged = {}, mergedOrder = [];
+    standaloneSubs.forEach(function(gr){ var k = normName(gr.title); if (!merged[k]){ merged[k] = { title: gr.title, publisher: gr.publisher, items: [] }; mergedOrder.push(k); } gr.items.forEach(function(c){ merged[k].items.push(c); }); });
+    function issueSort(a, b){ var na = parseFloat(baseIssueNumber(a.issue)), nb = parseFloat(baseIssueNumber(b.issue)); if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb; return String(a.issue).localeCompare(String(b.issue)); }
+    var evParts = Object.keys(active).sort().map(function(name){
+      var members = active[name].slice().sort(function(a, b){ return normName(a.title).localeCompare(normName(b.title)); });
+      var ev = members[0].event;
+      var tot = members.reduce(function(a, m){ return a + m.items.length; }, 0);
+      var inner = members.map(function(m){
+        var items = m.items.slice().sort(issueSort);
+        return '<div class="event-sub"><h4>' + esc(m.title) + (m.year ? " \u2014 " + m.year : "") + '</h4><div class="cover-grid">' + items.map(cardFor).join("") + "</div></div>";
+      }).join("");
+      return '<section class="series-block event-block"><div class="series-head"><h2>' + esc(ev.name) + (ev.years.length === 1 ? " \u2014 " + ev.years[0] : "") + '</h2><span class="count">' + tot + (tot === 1 ? " issue" : " issues") + " \u00b7 " + members.length + ' titles</span></div>' + inner + "</section>";
+    });
+    html = evParts.join("") + mergedOrder.map(function(k){ var gr = merged[k]; return seriesSection(gr.title, gr.items, gr.publisher); }).join("");
+  } else {
+    var groups2 = {}, order2 = [];
+    list.forEach(function(c){ var k = normName(c.series); if (!groups2[k]){ groups2[k] = { title: c.series, publisher: c.publisher, items: [] }; order2.push(k); } groups2[k].items.push(c); });
+    html = order2.map(function(k){ var gr = groups2[k]; return seriesSection(gr.title, gr.items, gr.publisher); }).join("");
+  }
+  g.innerHTML = html;
   g.querySelectorAll("[data-detail]").forEach(function(b){ b.addEventListener("click", function(){ openDetail(b.getAttribute("data-detail")); }); });
 }
 /* ---------- gap finder ----------
@@ -936,6 +971,7 @@ document.querySelectorAll(".tab").forEach(function(t){ t.addEventListener("click
 $("searchInput").addEventListener("input", renderGallery);
 $("pubFilter").addEventListener("change", renderGallery);
 $("sortSelect").addEventListener("change", renderGallery);
+$("groupSelect").addEventListener("change", function(){ save("iz_group_mode", $("groupSelect").value); renderGallery(); });
 
 /* ---------- detail ---------- */
 function openDetail(id){
@@ -2969,9 +3005,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.4";
+var APP_VERSION = "2026-12-01.5";
 var WHATS_NEW = [
-  "Series Runs now groups crossover events: the 1995 Age of Apocalypse titles \u2014 Amazing X-Men, Astonishing X-Men, Gambit & the X-Ternals, Weapon X, Factor X, X-Man and the rest \u2014 appear together under one \u201cAge of Apocalypse \u2014 1995\u201d card, each title keeping its own covers and gap tracking inside it. Same-named series from other years (like the 2013 Amazing X-Men) stay separate, as they should."
+  "The Collection page can now group by run, like Series Runs: use the new \u201cGroup: Series / Run / Event\u201d dropdown next to Sort. \u201cRun / Event\u201d pulls the Age of Apocalypse titles together under one event heading \u2014 each title keeps its own subsection with its covers in issue order \u2014 and everything else stays grouped by series as usual. Your choice is remembered, so switch back to \u201cGroup: Series\u201d any time to get the old view exactly as it was."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
