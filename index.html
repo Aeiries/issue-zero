@@ -575,11 +575,13 @@
       </ol>
       <p style="font-size:.88rem;color:var(--muted);margin-bottom:8px">Your login only travels between this device and your own relay. The relay forwards <em>/metron/…</em> to Metron (passing your login along) and adds the permission headers browsers require. Cover images still load directly — only API calls use the relay.</p>
       <label class="flabel" for="relayCodeBox">Worker code — copy all of it</label>
-      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — relay (v3)
+      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — relay (v3.1)
 // Metron proxy (unchanged from v2) + MyComicShop live prices.
 // Routes: /metron/... and /api/... proxy to Metron.
 // /mcs-prices?series=NAME&amp;year=YYYY reads MyComicShop's public pages
 // and returns what they charge for every issue of that series, by grade.
+// v3.1: fuller browser headers on MyComicShop fetches, and diagnostics
+// in the response when a series can't be resolved.
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -610,7 +612,7 @@ export default {
         headers: { ...cors, "Content-Type": "text/plain" }
       });
     }
-    const fwd = { "User-Agent": "IssueZeroRelay/3.0" };
+    const fwd = { "User-Agent": "IssueZeroRelay/3.1" };
     const auth = request.headers.get("Authorization");
     if (auth) fwd["Authorization"] = auth;
     const resp = await fetch(target, { headers: fwd });
@@ -620,7 +622,12 @@ export default {
   }
 };
 
-const MCS_UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml" };
+const MCS_UA = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Referer": "https://www.mycomicshop.com/"
+};
 
 function normTitle(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -645,6 +652,13 @@ async function mcsPrices(url) {
   const searchResp = await fetch("https://www.mycomicshop.com/search?q=" + encodeURIComponent(series), { headers: MCS_UA });
   if (!searchResp.ok) return { ok: false, error: "MyComicShop search returned HTTP " + searchResp.status };
   const searchHtml = await searchResp.text();
+  const diag = {
+    searchStatus: searchResp.status,
+    searchFinalUrl: searchResp.url || "",
+    htmlLen: searchHtml.length,
+    rawTidCount: (searchHtml.match(/tid=\d+/gi) || []).length,
+    textStart: stripTags(searchHtml).slice(0, 240)
+  };
   const want = normTitle(series);
   const links = [];
   const re = /&lt;a[^&gt;]+href="[^"]*?[?&amp;]tid=(\d+)[^"]*"[^&gt;]*&gt;([\s\S]*?)&lt;\/a&gt;/gi;
@@ -653,14 +667,17 @@ async function mcsPrices(url) {
     const text = stripTags(m[2]);
     if (text) links.push({ tid: m[1], text: text });
   }
+  diag.anchorLinkCount = links.length;
   let pick = null;
   for (const L of links) { const t = normTitle(L.text); if (t.startsWith(want) &amp;&amp; (!year || t.indexOf(year) !== -1)) { pick = L; break; } }
   if (!pick) for (const L of links) { if (normTitle(L.text).startsWith(want)) { pick = L; break; } }
   if (!pick &amp;&amp; links.length) pick = links[0];
-  if (!pick) return { ok: false, error: "Series not found on MyComicShop" };
+  if (!pick) return { ok: false, error: "Series not found on MyComicShop", diag: diag };
   const pageResp = await fetch("https://www.mycomicshop.com/search?minyr=1901&amp;tid=" + pick.tid + "&amp;mingr=0", { headers: MCS_UA });
-  if (!pageResp.ok) return { ok: false, error: "MyComicShop series page returned HTTP " + pageResp.status };
+  if (!pageResp.ok) return { ok: false, error: "MyComicShop series page returned HTTP " + pageResp.status, diag: diag };
   const text = stripTags(await pageResp.text());
+  diag.seriesPageLen = text.length;
+  diag.seriesTextStart = text.slice(0, 240);
   const issues = {};
   const parts = text.split(/Issue #/);
   for (let i = 1; i &lt; parts.length; i++) {
@@ -682,7 +699,7 @@ async function mcsPrices(url) {
     if (cov &amp;&amp; cover === null) cover = parseFloat(cov[1].replace(/,/g, ""));
     if (Object.keys(grades).length || cover !== null) issues[code] = { grades: grades, cover: cover };
   }
-  if (!Object.keys(issues).length) return { ok: false, error: "No priced issues found on the MyComicShop page for " + pick.text };
+  if (!Object.keys(issues).length) return { ok: false, error: "No priced issues found on the MyComicShop page for " + pick.text, diag: diag };
   return { ok: true, series: series, year: year || null, tid: pick.tid, title: pick.text, issues: issues };
 }
 </textarea>
@@ -3409,9 +3426,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.10";
+var APP_VERSION = "2026-12-01.11";
 var WHATS_NEW = [
-  "Values now price themselves live: with your relay updated to the new v3 Worker code (Settings has it ready to copy \u2014 paste it into your Cloudflare Worker and Deploy), every comic you add is priced automatically from MyComicShop\u2019s current asking prices for its variant and condition, and a new \u201cCheck live prices & re-price collection\u201d button in Settings refreshes the whole collection. Fetched prices are kept on your device for a week, so repeat series price instantly. The values file still works as a backup wherever the relay can\u2019t reach."
+  "Small fix under the hood: the relay code in Settings is refreshed to v3.1 so live MyComicShop prices resolve series more reliably. If you already deployed the v3 relay code, this one replaces it the same way \u2014 or just ask Jarvis to do it for you."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
