@@ -575,7 +575,11 @@
       </ol>
       <p style="font-size:.88rem;color:var(--muted);margin-bottom:8px">Your login only travels between this device and your own relay. The relay forwards <em>/metron/…</em> to Metron (passing your login along) and adds the permission headers browsers require. Cover images still load directly — only API calls use the relay.</p>
       <label class="flabel" for="relayCodeBox">Worker code — copy all of it</label>
-      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — Metron relay (v2)
+      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — relay (v3)
+// Metron proxy (unchanged from v2) + MyComicShop live prices.
+// Routes: /metron/... and /api/... proxy to Metron.
+// /mcs-prices?series=NAME&amp;year=YYYY reads MyComicShop's public pages
+// and returns what they charge for every issue of that series, by grade.
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -587,6 +591,14 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: cors });
     }
+    if (url.pathname === "/mcs-prices") {
+      try {
+        const data = await mcsPrices(url);
+        return new Response(JSON.stringify(data), { headers: { ...cors, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e &amp;&amp; e.message ? e.message : e) }), { headers: { ...cors, "Content-Type": "application/json" } });
+      }
+    }
     let target = null;
     if (url.pathname.startsWith("/metron/")) {
       target = "https://metron.cloud" + url.pathname.slice("/metron".length) + url.search;
@@ -594,11 +606,11 @@ export default {
       target = "https://metron.cloud" + url.pathname + url.search;
     }
     if (!target) {
-      return new Response("Issue Zero relay is running. Use /metron/api/... for Metron.", {
+      return new Response("Issue Zero relay is running. Use /metron/api/... for Metron, /mcs-prices?series=... for MyComicShop prices.", {
         headers: { ...cors, "Content-Type": "text/plain" }
       });
     }
-    const fwd = { "User-Agent": "IssueZeroRelay/2.0" };
+    const fwd = { "User-Agent": "IssueZeroRelay/3.0" };
     const auth = request.headers.get("Authorization");
     if (auth) fwd["Authorization"] = auth;
     const resp = await fetch(target, { headers: fwd });
@@ -606,7 +618,74 @@ export default {
     headers.set("Access-Control-Allow-Origin", "*");
     return new Response(resp.body, { status: resp.status, headers });
   }
-};</textarea>
+};
+
+const MCS_UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml" };
+
+function normTitle(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function stripTags(html) {
+  return String(html || "")
+    .replace(/&lt;script[\s\S]*?&lt;\/script&gt;/gi, " ")
+    .replace(/&lt;style[\s\S]*?&lt;\/style&gt;/gi, " ")
+    .replace(/&lt;[^&gt;]+&gt;/g, " ")
+    .replace(/&amp;nbsp;/gi, " ")
+    .replace(/&amp;amp;/gi, "&amp;")
+    .replace(/&amp;#39;|&amp;apos;/gi, "'")
+    .replace(/&amp;quot;/gi, "\"")
+    .replace(/\s+/g, " ");
+}
+
+async function mcsPrices(url) {
+  const series = (url.searchParams.get("series") || "").trim();
+  const year = (url.searchParams.get("year") || "").trim();
+  if (!series) return { ok: false, error: "Missing series name" };
+  const searchResp = await fetch("https://www.mycomicshop.com/search?q=" + encodeURIComponent(series), { headers: MCS_UA });
+  if (!searchResp.ok) return { ok: false, error: "MyComicShop search returned HTTP " + searchResp.status };
+  const searchHtml = await searchResp.text();
+  const want = normTitle(series);
+  const links = [];
+  const re = /&lt;a[^&gt;]+href="[^"]*?[?&amp;]tid=(\d+)[^"]*"[^&gt;]*&gt;([\s\S]*?)&lt;\/a&gt;/gi;
+  let m;
+  while ((m = re.exec(searchHtml)) !== null) {
+    const text = stripTags(m[2]);
+    if (text) links.push({ tid: m[1], text: text });
+  }
+  let pick = null;
+  for (const L of links) { const t = normTitle(L.text); if (t.startsWith(want) &amp;&amp; (!year || t.indexOf(year) !== -1)) { pick = L; break; } }
+  if (!pick) for (const L of links) { if (normTitle(L.text).startsWith(want)) { pick = L; break; } }
+  if (!pick &amp;&amp; links.length) pick = links[0];
+  if (!pick) return { ok: false, error: "Series not found on MyComicShop" };
+  const pageResp = await fetch("https://www.mycomicshop.com/search?minyr=1901&amp;tid=" + pick.tid + "&amp;mingr=0", { headers: MCS_UA });
+  if (!pageResp.ok) return { ok: false, error: "MyComicShop series page returned HTTP " + pageResp.status };
+  const text = stripTags(await pageResp.text());
+  const issues = {};
+  const parts = text.split(/Issue #/);
+  for (let i = 1; i &lt; parts.length; i++) {
+    const cm = parts[i].match(/^\s*([A-Za-z0-9][A-Za-z0-9.\-]*)/);
+    if (!cm) continue;
+    const code = cm[1].toUpperCase();
+    const block = parts[i].slice(0, 6000);
+    const grades = issues[code] ? issues[code].grades : {};
+    const gre = /(CGC\s*\d+(?:\.\d+)?|CBCS\s*\d+(?:\.\d+)?|Near Mint|NM[-+]?\s*\d+(?:\.\d+)?|VF\/NM\s*\d+(?:\.\d+)?|VF[-+]?\s*\d+(?:\.\d+)?|Very Fine|FN\/VF\s*\d+(?:\.\d+)?|FN[-+]?\s*\d+(?:\.\d+)?|Fine|VG\/FN\s*\d+(?:\.\d+)?|VG[-+]?\s*\d+(?:\.\d+)?|Very Good|GD[-+]?\s*\d+(?:\.\d+)?|Good|Fair|Poor)(?:[^$]{0,30}?)\$([\d,]+\.\d{2})/g;
+    let g;
+    while ((g = gre.exec(block)) !== null) {
+      const label = g[1].replace(/\s+/g, " ").trim();
+      const price = parseFloat(g[2].replace(/,/g, ""));
+      if (!isFinite(price)) continue;
+      if (!(label in grades) || price &lt; grades[label]) grades[label] = price;
+    }
+    let cover = issues[code] ? issues[code].cover : null;
+    const cov = block.match(/Cover price \$?([\d,]+\.\d{2})/);
+    if (cov &amp;&amp; cover === null) cover = parseFloat(cov[1].replace(/,/g, ""));
+    if (Object.keys(grades).length || cover !== null) issues[code] = { grades: grades, cover: cover };
+  }
+  if (!Object.keys(issues).length) return { ok: false, error: "No priced issues found on the MyComicShop page for " + pick.text };
+  return { ok: true, series: series, year: year || null, tid: pick.tid, title: pick.text, issues: issues };
+}
+</textarea>
       <div class="sheet-actions"><button class="btn small" type="button" id="copyRelayCodeBtn">Copy Worker code</button></div>
       <p class="status-msg" id="relayCopyStatus"></p>
     </details>
@@ -627,6 +706,10 @@ export default {
       <label style="display:flex;align-items:center;gap:8px;font-size:.92rem"><input type="checkbox" id="mcsValuesOverwrite" /> Replace values I entered myself</label>
     </div>
     <p class="status-msg" id="mcsValuesApplyStatus"></p>
+    <div class="sheet-actions" style="margin-top:10px">
+      <button class="btn" type="button" id="mcsLiveBtn">Check live prices &amp; re-price collection</button>
+    </div>
+    <p class="status-msg" id="mcsLiveStatus"></p>
     <label class="flabel" for="mcsFeedInput" style="margin-top:14px">MyComicShop feed URL</label>
     <input class="field-input" id="mcsFeedInput" placeholder="https://…your private feed address…" autocomplete="off" spellcheck="false" inputmode="url" />
     <div class="sheet-actions">
@@ -666,6 +749,7 @@ var relayUrl = ""; try{ relayUrl = (localStorage.getItem("iz_relay") || "").trim
 var mcsFeedUrl = ""; try{ mcsFeedUrl = (localStorage.getItem("iz_mcs_feed") || "").trim(); }catch(e){}
 var mcsFeed = load("iz_mcs_cache", null);
 var mcsValues = load("iz_mcs_values", null);
+var mcsLive = load("iz_mcs_live", {});
 function normalizeRelay(v){ return String(v || "").trim().replace(/\/+$/, ""); }
 function relayBase(){ return normalizeRelay(relayUrl); }
 function usingRelay(){ return !!relayBase(); }
@@ -1178,6 +1262,7 @@ $("comicForm").addEventListener("submit", function(e){
     data.id = uid(); data.addedAt = Date.now(); comics.push(data); toast(data.series + " #" + data.issue + " added.");
   }
   save("iz_comics", comics); closeOverlay("addOverlay"); renderAll();
+  if (!editingId) autoPriceNewComic(data);
 });
 /* In-app pick lists for the Series and Event fields. A native datalist
    only suggests while typing and often never opens inside the sheet on
@@ -2530,6 +2615,7 @@ function processBatch(){
     if (counts.failed) parts.push(counts.failed + " failed — still in the batch to retry");
     setBatchStatus("Batch done — " + (parts.length ? parts.join(", ") : "nothing changed") + ".");
     if (counts.added) toast("Batch scan added " + counts.added + (counts.added === 1 ? " comic." : " comics."));
+    if (counts.added) priceUnpricedBatch();
   });
 }
 $("batchAddBtn").addEventListener("click", processBatch);
@@ -2915,6 +3001,7 @@ function mcsAddAllPurchases(btn){
     var st = $("mcsAddAllStatus");
     if (st){ st.textContent = summary; st.className = "status-msg " + (rateStopped || failed ? "err" : "ok"); }
     toast(summary);
+    if (added) priceUnpricedBatch();
   };
   step(0);
 }
@@ -3079,11 +3166,21 @@ function mcsIssueCodeCandidates(issue){
   if (bn) push(bn[1]);
   return out;
 }
+var combinedRowsCache = null;
+function allValueRows(){
+  if (combinedRowsCache) return combinedRowsCache;
+  var rows = [];
+  Object.keys(mcsLive || {}).forEach(function(k){ var e = mcsLive[k]; if (e && Array.isArray(e.rows)) rows = rows.concat(e.rows); });
+  if (mcsValues && Array.isArray(mcsValues.prices)) rows = rows.concat(mcsValues.prices);
+  combinedRowsCache = rows;
+  return rows;
+}
 function mcsValueRowFor(c){
-  if (!mcsValues || !Array.isArray(mcsValues.prices)) return null;
+  var allRows = allValueRows();
+  if (!allRows.length) return null;
   var codes = mcsIssueCodeCandidates(c.issue);
   var best = null;
-  mcsValues.prices.forEach(function(r){
+  allRows.forEach(function(r){
     if (normName(r.series) !== normName(c.series)) return;
     if (r.year && c.year && String(r.year) !== String(c.year)) return;
     var rc = String(r.issue || "").toUpperCase().replace(/\s+/g, "");
@@ -3145,6 +3242,7 @@ function importMcsValuesFile(file){
     }
     mcsValues = j;
     save("iz_mcs_values", j);
+    combinedRowsCache = null;
     renderMcsValuesStatus();
     toast("MyComicShop values imported \u2014 " + j.prices.length + " priced issues. Tap \u201cApply values\u201d to price your collection.");
   };
@@ -3154,11 +3252,7 @@ function importMcsValuesFile(file){
   };
   reader.readAsText(file);
 }
-function applyMcsValues(){
-  var st = $("mcsValuesApplyStatus");
-  if (!mcsValues || !Array.isArray(mcsValues.prices)){ toast("Import a MyComicShop values file first."); return; }
-  var ow = $("mcsValuesOverwrite");
-  var overwrite = !!(ow && ow.checked);
+function applyValuesCore(overwrite){
   var applied = 0, kept = 0, unlisted = 0, total = 0;
   comics.forEach(function(c){
     var hit = mcsValueFor(c);
@@ -3169,14 +3263,115 @@ function applyMcsValues(){
     c.valueGrade = hit.grade;
     applied++; total += hit.price;
   });
-  save("iz_comics", comics);
+  if (applied) save("iz_comics", comics);
+  return { applied: applied, kept: kept, unlisted: unlisted, total: total };
+}
+function applyMcsValues(){
+  var st = $("mcsValuesApplyStatus");
+  if (!allValueRows().length){ toast("Import a MyComicShop values file first."); return; }
+  var ow = $("mcsValuesOverwrite");
+  var res = applyValuesCore(!!(ow && ow.checked));
   renderAll();
-  var msg = "Priced " + applied + (applied === 1 ? " comic" : " comics") + " from MyComicShop prices (" + money(total.toFixed(2)) + " total)"
-    + (kept ? "; " + kept + (kept === 1 ? " comic kept" : " comics kept") + " the value you entered" : "")
-    + (unlisted ? "; " + unlisted + (unlisted === 1 ? " comic isn't" : " comics aren't") + " in the values file" : "") + ".";
+  var msg = "Priced " + res.applied + (res.applied === 1 ? " comic" : " comics") + " from MyComicShop prices (" + money(res.total.toFixed(2)) + " total)"
+    + (res.kept ? "; " + res.kept + (res.kept === 1 ? " comic kept" : " comics kept") + " the value you entered" : "")
+    + (res.unlisted ? "; " + res.unlisted + (res.unlisted === 1 ? " comic isn't" : " comics aren't") + " in the values file" : "") + ".";
   if (st){ st.textContent = msg; st.className = "status-msg ok"; }
   toast(msg);
 }
+/* ---------- MyComicShop live prices (through the relay) ----------
+   The relay's /mcs-prices route reads MyComicShop server-side (the
+   app can't read their site directly) and returns every issue of a
+   series with its grade prices. Results are cached on this device
+   for a week (iz_mcs_live) and merged ahead of the imported values
+   file, so a fetched series prices instantly from then on. New
+   comics are priced automatically when they're added; batch adds
+   price what they can and fetch a few uncovered series; the Settings
+   button re-checks every series in the collection live. A relay
+   still running the v2 code answers with plain text instead of
+   JSON, which is how the app knows to ask for the v3 code. */
+var MCS_LIVE_MAX_AGE = 7 * 24 * 3600 * 1000;
+function liveCacheKey(series, year){ return normName(series) + "|" + (year || ""); }
+function fetchLiveSeries(series, year, force){
+  var key = liveCacheKey(series, year);
+  var hit = mcsLive[key];
+  if (!force && hit && (Date.now() - (hit.at || 0)) < MCS_LIVE_MAX_AGE && Array.isArray(hit.rows)) return Promise.resolve(hit.rows);
+  if (!usingRelay()){ var nr = new Error("no relay"); nr.noRelay = true; return Promise.reject(nr); }
+  var u = relayBase() + "/mcs-prices?series=" + encodeURIComponent(series) + (year ? "&year=" + encodeURIComponent(year) : "");
+  return fetchWithTimeout(u, { headers: { "Accept": "application/json" } }, 30000).then(function(r){ return r.text(); }).then(function(t){
+    var j = null;
+    try{ j = JSON.parse(t); }catch(e){ j = null; }
+    if (!j || typeof j !== "object"){ var oe = new Error("old relay"); oe.oldRelay = true; throw oe; }
+    if (!j.ok || !j.issues || typeof j.issues !== "object"){ var ee = new Error(j.error || ("MyComicShop didn't return prices for " + series)); ee.mcsFail = true; throw ee; }
+    var rows = Object.keys(j.issues).map(function(code){ var it = j.issues[code] || {}; var row = { series: series, year: year || null, issue: code, grades: it.grades || {} }; if (it.cover != null) row.cover = it.cover; return row; });
+    mcsLive[key] = { at: Date.now(), rows: rows };
+    save("iz_mcs_live", mcsLive);
+    combinedRowsCache = null;
+    return rows;
+  });
+}
+function setComicValue(c, hit){
+  c.value = hit.price.toFixed(2);
+  c.valueSrc = "mcs";
+  c.valueGrade = hit.grade;
+  save("iz_comics", comics);
+  renderAll();
+}
+function autoPriceNewComic(c){
+  if (!c || c.value) return;
+  var hit = mcsValueFor(c);
+  if (hit){ setComicValue(c, hit); toast("Priced from MyComicShop: " + money(hit.price) + " (" + hit.grade + ") \u2014 " + c.series + " #" + c.issue + "."); return; }
+  if (!usingRelay()) return;
+  fetchLiveSeries(c.series, c.year, false).then(function(){
+    var h2 = mcsValueFor(c);
+    if (h2){ setComicValue(c, h2); toast("Priced live from MyComicShop: " + money(h2.price) + " (" + h2.grade + ") \u2014 " + c.series + " #" + c.issue + "."); }
+  }).catch(function(){});
+}
+function priceUnpricedBatch(){
+  var changed = 0;
+  comics.forEach(function(c){ if (!c.value){ var h = mcsValueFor(c); if (h){ c.value = h.price.toFixed(2); c.valueSrc = "mcs"; c.valueGrade = h.grade; changed++; } } });
+  if (changed){ save("iz_comics", comics); renderAll(); toast("Priced " + changed + (changed === 1 ? " comic" : " comics") + " from MyComicShop prices."); }
+  if (!usingRelay()) return;
+  var seen = {}, seriesList = [];
+  comics.forEach(function(c){ if (!c.value){ var k = liveCacheKey(c.series, c.year); if (!seen[k]){ seen[k] = 1; seriesList.push(c); } } });
+  seriesList = seriesList.slice(0, 6);
+  if (!seriesList.length) return;
+  var chain = Promise.resolve();
+  seriesList.forEach(function(c){ chain = chain.then(function(){ return fetchLiveSeries(c.series, c.year, false).catch(function(){ return null; }); }); });
+  chain.then(function(){
+    var n = 0;
+    comics.forEach(function(c){ if (!c.value){ var h = mcsValueFor(c); if (h){ c.value = h.price.toFixed(2); c.valueSrc = "mcs"; c.valueGrade = h.grade; n++; } } });
+    if (n){ save("iz_comics", comics); renderAll(); toast("Priced " + n + " more from live MyComicShop prices."); }
+  });
+}
+function mcsLiveReprice(){
+  var st = $("mcsLiveStatus");
+  var setSt = function(msg, err){ if (st){ st.textContent = msg; st.className = "status-msg " + (err ? "err" : "ok"); } };
+  if (!usingRelay()){ setSt("Add your relay address above first \u2014 live prices come through your relay.", true); return; }
+  var seen = {}, list = [];
+  comics.forEach(function(c){ var k = liveCacheKey(c.series, c.year); if (!seen[k]){ seen[k] = 1; list.push({ series: c.series, year: c.year }); } });
+  if (!list.length){ setSt("Your collection is empty \u2014 nothing to price yet.", true); return; }
+  var btn = $("mcsLiveBtn"); if (btn) btn.disabled = true;
+  setSt("Checking live MyComicShop prices for " + list.length + (list.length === 1 ? " series\u2026" : " series\u2026"), false);
+  var done = 0, failed = 0, oldRelay = false;
+  var chain = Promise.resolve();
+  list.forEach(function(s){
+    chain = chain.then(function(){
+      return fetchLiveSeries(s.series, s.year, true).then(function(){ done++; }, function(e){ failed++; if (e && e.oldRelay) oldRelay = true; });
+    }).then(function(){ return new Promise(function(res){ setTimeout(res, 800); }); });
+  });
+  chain.then(function(){
+    if (btn) btn.disabled = false;
+    if (oldRelay){ setSt("Your relay is still running the old code \u2014 it can't fetch prices yet. Copy the Worker code in the relay section below (v3) into your Cloudflare Worker and tap Deploy, then try again.", true); return; }
+    var ow = $("mcsValuesOverwrite");
+    var res = applyValuesCore(!!(ow && ow.checked));
+    renderAll();
+    var msg = "Live prices checked for " + done + (done === 1 ? " series" : " series") + (failed ? " (" + failed + " couldn't be priced live)" : "") + " \u2014 priced " + res.applied + (res.applied === 1 ? " comic" : " comics") + " (" + money(res.total.toFixed(2)) + " total)" + (res.kept ? "; " + res.kept + " kept your entered values" : "") + (res.unlisted ? "; " + res.unlisted + " still unpriced" : "") + ".";
+    setSt(msg, false);
+    toast(msg);
+  });
+}
+var mcsLiveBtnEl = $("mcsLiveBtn");
+if (mcsLiveBtnEl) mcsLiveBtnEl.addEventListener("click", mcsLiveReprice);
 var mcsValuesBtnEl = $("mcsValuesImportBtn");
 if (mcsValuesBtnEl) mcsValuesBtnEl.addEventListener("click", function(){ var f = $("mcsValuesImportFile"); if (f) f.click(); });
 var mcsValuesFileEl = $("mcsValuesImportFile");
@@ -3191,7 +3386,7 @@ var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
   if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, relay address, and MyComicShop feed stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
   comics = []; wishlist = []; metronUser = ""; metronPass = ""; relayUrl = ""; mcsFeedUrl = ""; mcsFeed = null;
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_mcs_values"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_mcs_values"); localStorage.removeItem("iz_mcs_live"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
   var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var uu = $("metronUserInput"); if (uu) uu.value = ""; var pp = $("metronPassInput"); if (pp) pp.value = ""; var mf2 = $("mcsFeedInput"); if (mf2) mf2.value = "";
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
@@ -3214,9 +3409,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.9";
+var APP_VERSION = "2026-12-01.10";
 var WHATS_NEW = [
-  "Your collection can now price itself from MyComicShop: in Settings, import a MyComicShop values file (ask Jarvis for a fresh one any time) and tap \u201cApply values to my collection.\u201d Each comic is priced from MyComicShop\u2019s current asking price for its exact variant at its condition\u2019s grade \u2014 CGC/CBCS copies use slabbed prices, comics with no condition get a typical-copy estimate, and any value you typed in yourself is left alone unless you tick the replace box. Priced comics say \u201cMyComicShop\u201d next to their Est. value so you always know where a number came from."
+  "Values now price themselves live: with your relay updated to the new v3 Worker code (Settings has it ready to copy \u2014 paste it into your Cloudflare Worker and Deploy), every comic you add is priced automatically from MyComicShop\u2019s current asking prices for its variant and condition, and a new \u201cCheck live prices & re-price collection\u201d button in Settings refreshes the whole collection. Fetched prices are kept on your device for a week, so repeat series price instantly. The values file still works as a backup wherever the relay can\u2019t reach."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
