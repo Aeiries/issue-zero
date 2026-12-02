@@ -617,6 +617,16 @@ export default {
       <button class="btn" type="button" id="mcsImportBtn">Import MyComicShop lists from a file</button>
       <input type="file" id="mcsImportFile" accept=".json,application/json" class="hidden" />
     </div>
+    <div class="sheet-actions" style="margin-top:10px">
+      <button class="btn" type="button" id="mcsValuesImportBtn">Import MyComicShop values from a file</button>
+      <input type="file" id="mcsValuesImportFile" accept=".json,application/json" class="hidden" />
+    </div>
+    <p class="status-msg" id="mcsValuesStatus"></p>
+    <div class="sheet-actions hidden" id="mcsValuesApplyRow">
+      <button class="btn red" type="button" id="mcsValuesApplyBtn">Apply values to my collection</button>
+      <label style="display:flex;align-items:center;gap:8px;font-size:.92rem"><input type="checkbox" id="mcsValuesOverwrite" /> Replace values I entered myself</label>
+    </div>
+    <p class="status-msg" id="mcsValuesApplyStatus"></p>
     <label class="flabel" for="mcsFeedInput" style="margin-top:14px">MyComicShop feed URL</label>
     <input class="field-input" id="mcsFeedInput" placeholder="https://…your private feed address…" autocomplete="off" spellcheck="false" inputmode="url" />
     <div class="sheet-actions">
@@ -655,6 +665,7 @@ try{ localStorage.removeItem("iz_cvkey"); }catch(e){}
 var relayUrl = ""; try{ relayUrl = (localStorage.getItem("iz_relay") || "").trim().replace(/\/+$/, ""); }catch(e){}
 var mcsFeedUrl = ""; try{ mcsFeedUrl = (localStorage.getItem("iz_mcs_feed") || "").trim(); }catch(e){}
 var mcsFeed = load("iz_mcs_cache", null);
+var mcsValues = load("iz_mcs_values", null);
 function normalizeRelay(v){ return String(v || "").trim().replace(/\/+$/, ""); }
 function relayBase(){ return normalizeRelay(relayUrl); }
 function usingRelay(){ return !!relayBase(); }
@@ -1001,7 +1012,7 @@ function openDetail(id){
   $("detailCoverWrap").innerHTML = c.cover ? '<img class="detail-cover" src="' + esc(c.cover) + '" alt="Cover of ' + esc(c.series) + ' #' + esc(c.issue) + '" />' : '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>';
   var dimg = $("detailCoverWrap").querySelector("img");
   if (dimg) dimg.addEventListener("error", function(){ $("detailCoverWrap").innerHTML = '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>'; });
-  var rows = [["Series", c.series], ["Issue", "#" + c.issue], ["Variant", c.variant], ["Year", c.year], ["Publisher", c.publisher], ["Story", c.story], ["Event", c.event], ["Condition", c.condition], ["Paid", c.price ? money(c.price) : ""], ["Est. value", c.value ? money(c.value) : ""], ["Storage box", c.box], ["Barcode", c.barcode], ["Notes", c.notes]];
+  var rows = [["Series", c.series], ["Issue", "#" + c.issue], ["Variant", c.variant], ["Year", c.year], ["Publisher", c.publisher], ["Story", c.story], ["Event", c.event], ["Condition", c.condition], ["Paid", c.price ? money(c.price) : ""], ["Est. value", c.value ? money(c.value) + (c.valueSrc === "mcs" ? " \u2014 MyComicShop" + (c.valueGrade ? " " + c.valueGrade : "") + " price" : "") : ""], ["Storage box", c.box], ["Barcode", c.barcode], ["Notes", c.notes]];
   $("detailRows").innerHTML = rows.filter(function(r){ return r[1]; }).map(function(r){ return '<div class="drow"><span class="dk">' + esc(r[0]) + '</span><span>' + esc(r[1]) + "</span></div>"; }).join("");
   resetDetailCoverPicker();
   openOverlay("detailOverlay");
@@ -2964,6 +2975,7 @@ $("settingsBtn").addEventListener("click", function(){
   $("metronPassInput").value = metronPass;
   var ri = $("cvRelayInput"); if (ri) ri.value = relayUrl;
   var mf = $("mcsFeedInput"); if (mf) mf.value = mcsFeedUrl;
+  renderMcsValuesStatus();
   var ms = $("mcsStatus"); if (ms){ ms.textContent = mcsFeedSaved() ? (mcsFeed ? "Feed saved on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : "Feed address saved — tap Load now to fetch your lists.") : (mcsFeed ? "Lists stored on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : ""); ms.className = "status-msg ok"; }
   $("metronStatus").textContent = hasMetronCreds() ? "A Metron login is saved on this device." + (usingRelay() ? " Relay is on — lookups go through your relay." : " No relay set — Metron can't be reached from a web page without one; add your relay above.") : "No Metron login saved yet — manual entry and the barcode catalog work fully either way."; $("metronStatus").className = "status-msg ok";
   openOverlay("settingsOverlay");
@@ -3028,6 +3040,149 @@ $("mcsSaveBtn").addEventListener("click", function(){
   toast(mcsFeedSaved() ? "MyComicShop feed address saved." : "MyComicShop feed address cleared.");
 });
 $("mcsLoadBtn").addEventListener("click", mcsLoadWithStatus);
+/* ---------- MyComicShop values ----------
+   A values file (generated outside the app from MyComicShop's public
+   price pages, since the app can't read their site directly) holds,
+   per series + issue/variant, the prices MyComicShop asks at each
+   grade, plus the cover price. Importing stores it on this device
+   only (iz_mcs_values). "Apply values" then prices each comic: the
+   comic's variant code picks the listing, its condition picks the
+   grade row (nearest listed grade; CGC/CBCS conditions only use
+   slabbed listings and raw conditions never do), and a comic with no
+   condition gets the median raw price as a typical-copy estimate.
+   Values the owner typed stay untouched unless they tick the replace
+   box; values set from an older values file always refresh. */
+function gradePoints(label){
+  var s = String(label || "").trim().toLowerCase();
+  if (!s) return null;
+  var m = s.match(/(\d+(?:\.\d+)?)/);
+  if (m) return parseFloat(m[1]);
+  if (s.indexOf("near mint") !== -1 || s === "nm") return 9.4;
+  if (s.indexOf("very fine") !== -1 || s === "vf") return 8.0;
+  if (s.indexOf("fine") !== -1 || s === "fn") return 6.0;
+  if (s.indexOf("very good") !== -1 || s === "vg") return 4.0;
+  if (s.indexOf("good") !== -1 || s === "gd") return 2.0;
+  if (s.indexOf("fair") !== -1 || s === "fr") return 1.0;
+  if (s.indexOf("poor") !== -1 || s === "pr") return 0.5;
+  return null;
+}
+function mcsIssueCodeCandidates(issue){
+  var raw = String(issue || "").toUpperCase().replace(/\s+/g, "");
+  var out = [];
+  function push(v){ if (v && out.indexOf(v) === -1) out.push(v); }
+  push(raw);
+  push(raw.replace(/\.[A-Z0-9]+$/, ""));
+  push(raw.replace(/\./g, ""));
+  var bm = raw.match(/^(\d+)([A-Z])/);
+  if (bm) push(bm[1] + bm[2]);
+  var bn = raw.match(/^(\d+)/);
+  if (bn) push(bn[1]);
+  return out;
+}
+function mcsValueRowFor(c){
+  if (!mcsValues || !Array.isArray(mcsValues.prices)) return null;
+  var codes = mcsIssueCodeCandidates(c.issue);
+  var best = null;
+  mcsValues.prices.forEach(function(r){
+    if (normName(r.series) !== normName(c.series)) return;
+    if (r.year && c.year && String(r.year) !== String(c.year)) return;
+    var rc = String(r.issue || "").toUpperCase().replace(/\s+/g, "");
+    var idx = codes.indexOf(rc);
+    if (idx === -1) return;
+    if (!best || idx < best.idx) best = { row: r, idx: idx };
+  });
+  return best ? best.row : null;
+}
+function mcsValueFor(c){
+  var row = mcsValueRowFor(c);
+  if (!row || !row.grades) return null;
+  var labels = Object.keys(row.grades).filter(function(g){ return isFinite(parseFloat(row.grades[g])); });
+  if (!labels.length){
+    if (row.cover && isFinite(parseFloat(row.cover))) return { price: parseFloat(row.cover), grade: "cover price" };
+    return null;
+  }
+  var slabWanted = /^(cgc|cbcs)/i.test(String(c.condition || ""));
+  var pool = labels.filter(function(g){ var slab = /^(cgc|cbcs)/i.test(g); return slabWanted ? slab : !slab; });
+  if (!pool.length) pool = labels;
+  var target = gradePoints(c.condition);
+  if (target === null){
+    var prices = pool.map(function(g){ return parseFloat(row.grades[g]); }).sort(function(a, b){ return a - b; });
+    var med = prices.length % 2 ? prices[(prices.length - 1) / 2] : (prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2;
+    return { price: med, grade: "typical copy" };
+  }
+  var bestG = null, bestD = null, bestP = null;
+  pool.forEach(function(g){
+    var p = gradePoints(g); if (p === null) return;
+    var d = Math.abs(p - target);
+    if (bestD === null || d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && p < bestP)){ bestG = g; bestD = d; bestP = p; }
+  });
+  if (bestG === null) return null;
+  return { price: parseFloat(row.grades[bestG]), grade: bestG };
+}
+function renderMcsValuesStatus(){
+  var st = $("mcsValuesStatus"); if (!st) return;
+  var row = $("mcsValuesApplyRow");
+  if (mcsValues && Array.isArray(mcsValues.prices) && mcsValues.prices.length){
+    st.textContent = "Values file loaded: " + mcsValues.prices.length + " priced issues" + (mcsValues.generated ? " from " + mcsDateLabel(mcsValues.generated) : "") + ". Apply them to fill in Est. value from MyComicShop's asking prices.";
+    st.className = "status-msg ok";
+    if (row) row.classList.remove("hidden");
+  } else {
+    st.textContent = "";
+    if (row) row.classList.add("hidden");
+  }
+}
+function importMcsValuesFile(file){
+  var st = $("mcsValuesStatus");
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(){
+    var j = null;
+    try{ j = JSON.parse(String(reader.result || "")); }catch(e){ j = null; }
+    if (!j || typeof j !== "object" || !Array.isArray(j.prices) || !j.prices.length){
+      if (st){ st.textContent = "That file couldn't be read as a MyComicShop values file \u2014 nothing was imported."; st.className = "status-msg err"; }
+      toast("That file couldn't be read as a MyComicShop values file.");
+      return;
+    }
+    mcsValues = j;
+    save("iz_mcs_values", j);
+    renderMcsValuesStatus();
+    toast("MyComicShop values imported \u2014 " + j.prices.length + " priced issues. Tap \u201cApply values\u201d to price your collection.");
+  };
+  reader.onerror = function(){
+    if (st){ st.textContent = "That file couldn't be read as a MyComicShop values file \u2014 nothing was imported."; st.className = "status-msg err"; }
+    toast("That file couldn't be read as a MyComicShop values file.");
+  };
+  reader.readAsText(file);
+}
+function applyMcsValues(){
+  var st = $("mcsValuesApplyStatus");
+  if (!mcsValues || !Array.isArray(mcsValues.prices)){ toast("Import a MyComicShop values file first."); return; }
+  var ow = $("mcsValuesOverwrite");
+  var overwrite = !!(ow && ow.checked);
+  var applied = 0, kept = 0, unlisted = 0, total = 0;
+  comics.forEach(function(c){
+    var hit = mcsValueFor(c);
+    if (!hit){ unlisted++; return; }
+    if (c.value && !overwrite && c.valueSrc !== "mcs"){ kept++; return; }
+    c.value = hit.price.toFixed(2);
+    c.valueSrc = "mcs";
+    c.valueGrade = hit.grade;
+    applied++; total += hit.price;
+  });
+  save("iz_comics", comics);
+  renderAll();
+  var msg = "Priced " + applied + (applied === 1 ? " comic" : " comics") + " from MyComicShop prices (" + money(total.toFixed(2)) + " total)"
+    + (kept ? "; " + kept + (kept === 1 ? " comic kept" : " comics kept") + " the value you entered" : "")
+    + (unlisted ? "; " + unlisted + (unlisted === 1 ? " comic isn't" : " comics aren't") + " in the values file" : "") + ".";
+  if (st){ st.textContent = msg; st.className = "status-msg ok"; }
+  toast(msg);
+}
+var mcsValuesBtnEl = $("mcsValuesImportBtn");
+if (mcsValuesBtnEl) mcsValuesBtnEl.addEventListener("click", function(){ var f = $("mcsValuesImportFile"); if (f) f.click(); });
+var mcsValuesFileEl = $("mcsValuesImportFile");
+if (mcsValuesFileEl) mcsValuesFileEl.addEventListener("change", function(){ if (mcsValuesFileEl.files && mcsValuesFileEl.files[0]) importMcsValuesFile(mcsValuesFileEl.files[0]); mcsValuesFileEl.value = ""; });
+var mcsValuesApplyBtnEl = $("mcsValuesApplyBtn");
+if (mcsValuesApplyBtnEl) mcsValuesApplyBtnEl.addEventListener("click", applyMcsValues);
 var mcsImportBtnEl = $("mcsImportBtn");
 if (mcsImportBtnEl) mcsImportBtnEl.addEventListener("click", function(){ var f = $("mcsImportFile"); if (f) f.click(); });
 var mcsImportFileEl = $("mcsImportFile");
@@ -3036,7 +3191,7 @@ var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
   if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, relay address, and MyComicShop feed stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
   comics = []; wishlist = []; metronUser = ""; metronPass = ""; relayUrl = ""; mcsFeedUrl = ""; mcsFeed = null;
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_mcs_values"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
   var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var uu = $("metronUserInput"); if (uu) uu.value = ""; var pp = $("metronPassInput"); if (pp) pp.value = ""; var mf2 = $("mcsFeedInput"); if (mf2) mf2.value = "";
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
@@ -3059,9 +3214,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.8";
+var APP_VERSION = "2026-12-01.9";
 var WHATS_NEW = [
-  "The Series and Event fields in Add/Edit comic now have a real dropdown: tap the \u25bc button beside either field and a list opens with your events and every series in your collection \u2014 tap one to fill the field, or just keep typing as before. (The old suggestion style only appeared while typing and often never opened on Android.) The Event field\u2019s placeholder text is also fixed \u2014 it was showing a raw code instead of a dash."
+  "Your collection can now price itself from MyComicShop: in Settings, import a MyComicShop values file (ask Jarvis for a fresh one any time) and tap \u201cApply values to my collection.\u201d Each comic is priced from MyComicShop\u2019s current asking price for its exact variant at its condition\u2019s grade \u2014 CGC/CBCS copies use slabbed prices, comics with no condition get a typical-copy estimate, and any value you typed in yourself is left alone unless you tick the replace box. Priced comics say \u201cMyComicShop\u201d next to their Est. value so you always know where a number came from."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
