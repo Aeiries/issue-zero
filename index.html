@@ -118,6 +118,13 @@
   .gap-actions{ margin-top:11px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .run-progress{ height:8px; background:var(--surface2); border-radius:999px; margin-top:10px; overflow:hidden; }
   .run-progress > span{ display:block; height:100%; background:var(--red); border-radius:999px; }
+  .run-covers{ display:grid; grid-template-columns:repeat(auto-fill,minmax(68px,1fr)); gap:9px; margin-top:12px; }
+  .run-cover{ background:none; border:none; padding:0; text-align:center; color:var(--ink); display:block; width:100%; }
+  button.run-cover{ cursor:pointer; }
+  .run-cover .rc-iss{ display:block; font-size:.74rem; font-weight:700; margin-top:4px; color:var(--muted); }
+  .run-cover .rc-iss.missing{ color:var(--red); }
+  .rc-missing-frame{ border:1.5px dashed var(--red); background:transparent; box-shadow:none; }
+  .rc-missing-frame .no-cover{ color:var(--red); }
 
   /* Wishlist */
   .wish-row{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:13px 15px; margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
@@ -823,11 +830,20 @@ function renderRuns(){
       }
     }
     extras.slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ chips += '<span class="chip">#' + esc(c.issue) + "</span>"; });
+    var tiles = "";
+    if (ints.length){
+      for (var tn = min; tn <= max; tn++){
+        if (ownedInts[tn]){ ownedInts[tn].slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ tiles += '<button class="run-cover" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="rc-iss">#' + esc(c.issue) + "</span></button>"; }); }
+        else tiles += '<span class="run-cover"><span class="cover-frame rc-missing-frame"><span class="no-cover">#' + tn + "<br/>missing</span></span>" + '<span class="rc-iss missing">#' + tn + "</span></span>";
+      }
+    }
+    extras.slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ tiles += '<button class="run-cover" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="rc-iss">#' + esc(c.issue) + "</span></button>"; });
     var notListed = missing.filter(function(n){ return !gapListStatus(gr.title, n).any; });
     var sub = esc(gr.publisher || "") + (gr.publisher ? " \u00b7 " : "") + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + " owned";
     if (span >= 2) sub += " \u00b7 " + ints.length + " of " + span + " issues between #" + min + " and #" + max + " \u00b7 " + pct + "%";
     var html = '<div class="run-card"><h3>' + esc(gr.title) + (yr ? " \u2014 " + yr : "") + '</h3><p class="run-sub">' + sub + "</p>";
     if (span >= 2) html += '<div class="run-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>';
+    if (tiles) html += '<div class="run-covers">' + tiles + "</div>";
     html += '<div class="issue-chips">' + chips + "</div>";
     if (missing.length) html += '<p class="run-note">Missing: <strong>' + esc(gapRangeText(missing)) + "</strong></p>";
     else if (span >= 2) html += '<p class="run-note">Complete \u2014 no gaps between #' + min + " and #" + max + ".</p>";
@@ -851,6 +867,7 @@ function renderRuns(){
     gr.missing.forEach(function(n){ if (!gapListStatus(gr.title, n).any){ wishlist.push({ id: uid(), series: gr.title, issue: String(n), year: gr.year ? String(gr.year) : "", publisher: gr.publisher || "", max: "", notes: "Added from Gap Finder" }); added++; } });
     if (added){ save("iz_wishlist", wishlist); renderAll(); toast("Added " + added + (added === 1 ? " missing issue" : " missing issues") + " from " + gr.title + " to your wishlist."); }
   }); });
+  $("runsList").querySelectorAll("[data-detail]").forEach(function(b){ b.addEventListener("click", function(){ openDetail(b.getAttribute("data-detail")); }); });
 }
 function renderWish(){
   $("wishEmpty").style.display = wishlist.length === 0 ? "block" : "none";
@@ -2910,9 +2927,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.2";
+var APP_VERSION = "2026-12-01.3";
 var WHATS_NEW = [
-  "New backup for batch scanning: if the camera doesn\u2019t catch a comic\u2019s 5-digit add-on, a prompt now appears right under the scanner asking you to type those digits for that scan \u2014 the camera keeps running and your place in the stack is kept. Fill it in and the scan is complete; skip it and that comic is looked up by its main barcode only. In the batch list, scans still missing their add-on are outlined in red so none slip through quietly."
+  "Series Runs now shows covers: each run has a cover strip with your comics in issue order \u2014 tap a cover to open that comic \u2014 and the issues you\u2019re missing appear in the strip as red dashed placeholder tiles, so you can see the gaps in a run at a glance. The issue chips and Gap Finder summary below the covers work exactly as before."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
