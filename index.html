@@ -477,7 +477,7 @@
       <input type="hidden" id="fCoverUrl" />
       <input type="hidden" id="fVolumeId" />
       <div class="form-grid">
-        <div class="span2m"><label class="flabel" for="fSeries">Series *</label><input class="field-input" id="fSeries" required placeholder="Official series name" /></div>
+        <div class="span2m"><label class="flabel" for="fSeries">Series *</label><input class="field-input" id="fSeries" required placeholder="Official series name" list="seriesList" /><datalist id="seriesList"></datalist></div>
         <div><label class="flabel" for="fIssue">Issue # *</label><input class="field-input" id="fIssue" required placeholder="e.g. 10" /></div>
         <div><label class="flabel" for="fYear">Year</label><input class="field-input" id="fYear" inputmode="numeric" placeholder="e.g. 2023" /></div>
         <div class="span2m"><label class="flabel" for="fVariant">Variant</label><input class="field-input" id="fVariant" placeholder="e.g. Variant cover B, Foil, Newsstand" /></div>
@@ -1096,9 +1096,20 @@ function openAdd(editId){
     if (c.cover && c.cover.indexOf("data:") === 0){ $("fCoverUrl").value = c.cover; }
     setMethod("manual");
   } else { setMethod("search"); }
-  var evNames = EVENT_GROUPS.map(function(e){ return e.name; });
-  comics.forEach(function(x){ if (x.event && evNames.indexOf(x.event) === -1) evNames.push(x.event); });
+  /* Suggestion lists are built from the live collection every time the
+     form opens: known events first, then event tags already in use, then
+     every series owned (A-Z) — so a series from a newly added book is in
+     the dropdown from then on, with no app update needed. */
+  var seriesNames = [], sSeen = {};
+  comics.forEach(function(x){ var k = normName(x.series); if (x.series && !sSeen[k]){ sSeen[k] = 1; seriesNames.push(x.series); } });
+  seriesNames.sort(function(a, b){ return normName(a).localeCompare(normName(b)); });
+  var evNames = [], evSeen = {};
+  function evPush(n){ var k = normName(n); if (n && !evSeen[k]){ evSeen[k] = 1; evNames.push(n); } }
+  EVENT_GROUPS.forEach(function(e){ evPush(e.name); });
+  comics.forEach(function(x){ evPush(x.event); });
+  seriesNames.forEach(evPush);
   $("eventList").innerHTML = evNames.map(function(n){ return '<option value="' + esc(n) + '"></option>'; }).join("");
+  $("seriesList").innerHTML = seriesNames.map(function(n){ return '<option value="' + esc(n) + '"></option>'; }).join("");
   updateCoverPreview();
   openOverlay("addOverlay");
 }
@@ -3020,9 +3031,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.6";
+var APP_VERSION = "2026-12-01.7";
 var WHATS_NEW = [
-  "Event grouping got smarter: chapters of an event that ran inside ongoing titles \u2014 like the 2000 \u201cAges of Apocalypse\u201d issues of Uncanny X-Men and Wolverine \u2014 now join the Age of Apocalypse group in Collection (Run / Event mode) and Series Runs when their story title names the arc. And every comic now has an \u201cEvent / story arc\u201d field in its Edit form: tag any comic with an event name and it groups under that event no matter what series or year it is filed under."
+  "The Event / story arc dropdown in the Add and Edit forms is no longer just Age of Apocalypse: it now lists the known events, every event tag already in your collection, and every series you own \u2014 rebuilt from your collection each time the form opens, so series from books you add later show up automatically. The Series field gets the same list, so typing a series you already own autocompletes to the exact spelling you used before."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
