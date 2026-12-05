@@ -103,40 +103,11 @@
   .run-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:12px; }
   .run-card h3{ font-size:1.02rem; font-weight:700; }
   .run-card .run-sub{ color:var(--muted); font-size:.86rem; margin-top:2px; }
-  .event-card{ border:2px solid var(--red); }
-  .pick-wrap{ position:relative; }
-  .pick-input{ padding-right:46px; }
-  .pick-btn{ position:absolute; right:5px; top:50%; transform:translateY(-50%); width:36px; height:36px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font-size:1rem; line-height:1; cursor:pointer; }
-  .pick-list{ position:absolute; left:0; right:0; top:calc(100% + 4px); max-height:230px; overflow-y:auto; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.25); z-index:80; }
-  .pick-item{ display:block; width:100%; text-align:left; padding:11px 12px; background:none; border:none; border-bottom:1px solid var(--line); color:var(--ink); font-size:.95rem; cursor:pointer; }
-  .pick-item:last-child{ border-bottom:none; }
-  .event-block{ border-top:3px solid var(--red); padding-top:8px; }
-  .event-block .event-sub{ margin-top:14px; }
-  .event-block .event-sub .cover-grid{ margin-top:8px; }
-  .event-sub{ margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
-  .event-sub h4{ font-size:1rem; font-weight:700; }
   .issue-chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   .chip{ border-radius:7px; padding:4px 9px; font-size:.82rem; font-weight:600; background:var(--surface2); color:var(--ink); border:1px solid var(--line); min-height:2rem; display:inline-flex; align-items:center; }
   .chip.missing{ background:transparent; color:var(--red); border:1px dashed var(--red); }
   .run-note{ font-size:.86rem; margin-top:9px; color:var(--muted); }
   .run-note strong{ color:var(--red); }
-  /* Gap finder */
-  .gap-summary{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:12px; }
-  .gap-summary h3{ font-size:1.02rem; font-weight:700; }
-  .gap-summary p{ color:var(--muted); font-size:.88rem; margin-top:4px; }
-  .gap-summary p strong{ color:var(--ink); }
-  button.chip.missing{ cursor:pointer; font:inherit; }
-  .chip.on-list{ color:var(--muted); border-style:solid; border-color:var(--line); }
-  .gap-actions{ margin-top:11px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .run-progress{ height:8px; background:var(--surface2); border-radius:999px; margin-top:10px; overflow:hidden; }
-  .run-progress > span{ display:block; height:100%; background:var(--red); border-radius:999px; }
-  .run-covers{ display:grid; grid-template-columns:repeat(auto-fill,minmax(68px,1fr)); gap:9px; margin-top:12px; }
-  .run-cover{ background:none; border:none; padding:0; text-align:center; color:var(--ink); display:block; width:100%; }
-  button.run-cover{ cursor:pointer; }
-  .run-cover .rc-iss{ display:block; font-size:.74rem; font-weight:700; margin-top:4px; color:var(--muted); }
-  .run-cover .rc-iss.missing{ color:var(--red); }
-  .rc-missing-frame{ border:1.5px dashed var(--red); background:transparent; box-shadow:none; }
-  .rc-missing-frame .no-cover{ color:var(--red); }
 
   /* Wishlist */
   .wish-row{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:13px 15px; margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
@@ -218,19 +189,6 @@
   .scan-addon-step strong{ display:block; font-size:.95rem; }
   .scan-addon-step p{ font-size:.88rem; color:var(--muted); margin-top:3px; }
   .scan-addon-step .sheet-actions{ margin-top:10px; }
-  /* Batch scanning */
-  .batch-panel{ background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 13px; margin-top:12px; }
-  .batch-panel h4{ font-size:.95rem; font-weight:700; }
-  .batch-row{ display:flex; gap:8px; align-items:baseline; padding:6px 0; border-top:1px solid var(--line); font-size:.88rem; flex-wrap:wrap; }
-  .batch-row .b-code{ font-weight:700; }
-  .batch-row .b-status{ color:var(--muted); }
-  .batch-row .b-status.err{ color:var(--red); font-weight:600; }
-  .addon-prompt{ background:var(--surface); border:2px solid var(--red); border-radius:12px; padding:12px 13px; margin-top:12px; }
-  .addon-prompt strong{ display:block; font-size:.95rem; }
-  .addon-prompt p{ font-size:.88rem; color:var(--muted); margin-top:3px; }
-  .addon-prompt .ap-row{ display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
-  .addon-prompt input{ flex:1 1 140px; }
-  .batch-row.needs-addon{ border:1px dashed var(--red); border-radius:8px; padding:6px 8px; }
   .detail-cover{ width:170px; border-radius:10px; box-shadow:var(--shadow); display:block; }
   .detail-flex{ display:flex; gap:16px; flex-wrap:wrap; }
   .detail-rows{ flex:1 1 240px; }
@@ -254,6 +212,11 @@
   .notice ul li{ margin-top:3px; }
   .notice .sheet-actions{ margin-top:12px; }
   .hidden{ display:none !important; }
+
+  /* Backup nudge banner (Collection view) */
+  .backup-banner{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:10px; font-size:.9rem; }
+  .backup-banner .bb-text{ flex:1 1 200px; }
+  .backup-banner .bb-x{ font-size:1.05rem; line-height:1; padding:5px 10px; }
 </style>
 </head>
 <body>
@@ -302,13 +265,14 @@
 
   <!-- COLLECTION VIEW -->
   <section id="view-collection">
+    <div class="backup-banner hidden" id="backupBanner" role="status">
+      <span class="bb-text"><strong>Back up your collection</strong> — export a CSV copy to keep outside the app.</span>
+      <button class="btn small" type="button" id="backupExportBtn">Export</button>
+      <button class="btn small ghost bb-x" type="button" id="backupDismissBtn" aria-label="Dismiss backup reminder">×</button>
+    </div>
     <div class="toolbar">
       <input class="field-input search" id="searchInput" type="search" placeholder="Search series, issue, story, box…" aria-label="Search collection" />
       <select class="field-input" id="pubFilter" aria-label="Filter by publisher"><option value="">All publishers</option></select>
-      <select class="field-input" id="groupSelect" aria-label="Group collection by">
-        <option value="series">Group: Series</option>
-        <option value="event">Group: Run / Event</option>
-      </select>
       <select class="field-input" id="sortSelect" aria-label="Sort collection">
         <option value="series-az">Series A–Z</option>
         <option value="series-za">Series Z–A</option>
@@ -335,11 +299,10 @@
 
   <!-- RUNS VIEW -->
   <section id="view-runs" class="hidden">
-    <div id="gapSummary"></div>
     <div id="runsList"></div>
     <div class="empty" id="runsEmpty">
       <h3>No series runs yet</h3>
-      <p>Once you own a few issues of a series, the Gap Finder groups them into runs, shows how complete each run is, flags the issue numbers you're missing in between, and checks them against your wishlist and MyComicShop want list.</p>
+      <p>Once you own a few issues of a series, this view groups them into runs and flags the issue numbers you're missing in between.</p>
     </div>
   </section>
 
@@ -423,10 +386,6 @@
           <button class="btn red" type="button" id="scanStartBtn">📷 Scan with camera</button>
           <button class="btn hidden" type="button" id="scanStopBtn">Stop camera</button>
         </div>
-        <div class="sheet-actions" style="margin-top:8px">
-          <button class="btn" type="button" id="batchToggleBtn" aria-pressed="false">Batch scan: Off</button>
-          <span class="scan-formats hidden" id="batchHint">Batch mode keeps the camera open between comics — scan a whole stack, then add them all at once below.</span>
-        </div>
         <p class="status-msg" id="scanStatus"></p>
         <p class="scan-formats" id="scanFormatsNote" role="status"></p>
         <div class="scan-addon-step hidden" id="scanAddonStep">
@@ -449,25 +408,6 @@
           <img id="bcCover" alt="Cover found by barcode lookup" />
           <div><strong id="bcTitle"></strong><p class="kbd-note" id="bcSub"></p></div>
         </div>
-        <div class="batch-panel hidden" id="batchPanel">
-          <h4>Batch — <span id="batchCount">0</span> scanned</h4>
-          <div id="batchList"></div>
-          <p class="status-msg" id="batchStatus" role="status"></p>
-          <div class="sheet-actions">
-            <button class="btn red" type="button" id="batchAddBtn">Add batch to collection</button>
-            <button class="btn" type="button" id="batchClearBtn">Clear batch</button>
-          </div>
-        </div>
-        <div class="addon-prompt hidden" id="addonPrompt">
-          <strong>The camera didn't catch the add-on for <span id="addonPromptCode"></span></strong>
-          <p>The small 5-digit code beside the main barcode names the exact issue. Type those 5 digits here and this scan is complete — or skip and it will be looked up by the main barcode only.</p>
-          <div class="ap-row">
-            <input class="field-input" id="addonPromptInput" inputmode="numeric" maxlength="5" placeholder="5 digits, e.g. 02211" aria-label="Add-on digits for the last scan" />
-            <button class="btn red" type="button" id="addonPromptAddBtn">Add digits</button>
-            <button class="btn" type="button" id="addonPromptSkipBtn">Skip</button>
-          </div>
-          <p class="status-msg err" id="addonPromptStatus"></p>
-        </div>
         <p class="kbd-note">The main barcode names the series; the small 5-digit add-on printed beside it names the issue, cover and printing. Issue Zero looks the pair up in a free barcode catalog — no API key needed — and fills in the series, issue and cover. If the catalog's cover won't load, it tries Metron next (needs your Metron login and relay in Settings). Camera scanning works in two steps: first the main barcode, then — with the camera still open — the small add-on code in the narrow guide. You can always type the add-on digits below instead, or use “Use without add-on.”</p>
       </div>
     </div>
@@ -483,13 +423,12 @@
       <input type="hidden" id="fCoverUrl" />
       <input type="hidden" id="fVolumeId" />
       <div class="form-grid">
-        <div class="span2m"><label class="flabel" for="fSeries">Series *</label><div class="pick-wrap"><input class="field-input pick-input" id="fSeries" required placeholder="Official series name" /><button class="pick-btn" type="button" id="seriesPickBtn" aria-label="Pick from your series">&#9660;</button><div class="pick-list hidden" id="seriesPickList"></div></div></div>
+        <div class="span2m"><label class="flabel" for="fSeries">Series *</label><input class="field-input" id="fSeries" required placeholder="Official series name" /></div>
         <div><label class="flabel" for="fIssue">Issue # *</label><input class="field-input" id="fIssue" required placeholder="e.g. 10" /></div>
         <div><label class="flabel" for="fYear">Year</label><input class="field-input" id="fYear" inputmode="numeric" placeholder="e.g. 2023" /></div>
         <div class="span2m"><label class="flabel" for="fVariant">Variant</label><input class="field-input" id="fVariant" placeholder="e.g. Variant cover B, Foil, Newsstand" /></div>
         <div class="span2m"><label class="flabel" for="fPublisher">Publisher</label><input class="field-input" id="fPublisher" placeholder="e.g. Marvel Comics" /></div>
         <div class="full"><label class="flabel" for="fStory">Story title</label><input class="field-input" id="fStory" placeholder="e.g. Twilight Dreaming, Part Four" /></div>
-        <div class="full"><label class="flabel" for="fEvent">Event / story arc</label><div class="pick-wrap"><input class="field-input pick-input" id="fEvent" placeholder="e.g. Age of Apocalypse — leave blank if none" /><button class="pick-btn" type="button" id="eventPickBtn" aria-label="Pick an event or series">&#9660;</button><div class="pick-list hidden" id="eventPickList"></div></div></div>
         <div><label class="flabel" for="fCondition">Condition / grade</label>
           <select class="field-input" id="fCondition" style="width:100%">
             <option value="">Not graded</option><option>Near Mint (NM)</option><option>Very Fine (VF)</option><option>Fine (FN)</option><option>Very Good (VG)</option><option>Good (GD)</option><option>Fair (FR)</option><option>Poor (PR)</option><option>CGC 9.8</option><option>CGC 9.6</option><option>CGC 9.4</option><option>CGC 9.0</option><option>CGC 8.0</option><option>CGC 7.0</option><option>CGC 6.0</option><option>CGC 5.0</option>
@@ -575,14 +514,7 @@
       </ol>
       <p style="font-size:.88rem;color:var(--muted);margin-bottom:8px">Your login only travels between this device and your own relay. The relay forwards <em>/metron/…</em> to Metron (passing your login along) and adds the permission headers browsers require. Cover images still load directly — only API calls use the relay.</p>
       <label class="flabel" for="relayCodeBox">Worker code — copy all of it</label>
-      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — relay (v3.2)
-// Metron proxy + MyComicShop live prices.
-// /metron/... and /api/... proxy to Metron.
-// /mcs-prices?series=NAME&amp;year=YYYY returns MyComicShop prices by grade.
-// /fetch?url=&lt;mycomicshop url&gt; passes a page through (browser-style).
-// v3.2: the relay now keeps MyComicShop cookies and follows the tiny
-// redirect stub MyComicShop serves to non-browser visitors, instead of
-// reading that stub as an empty results page.
+      <textarea class="field-input" id="relayCodeBox" readonly rows="26" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;line-height:1.45;white-space:pre;overflow:auto">// Issue Zero — Metron relay (v2)
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -594,26 +526,6 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: cors });
     }
-    if (url.pathname === "/mcs-prices") {
-      try {
-        const data = await mcsPrices(url);
-        return new Response(JSON.stringify(data), { headers: { ...cors, "Content-Type": "application/json" } });
-      } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e &amp;&amp; e.message ? e.message : e) }), { headers: { ...cors, "Content-Type": "application/json" } });
-      }
-    }
-    if (url.pathname === "/fetch") {
-      const target = url.searchParams.get("url") || "";
-      if (!/^https:\/\/(www\.)?mycomicshop\.com\//i.test(target)) {
-        return new Response(JSON.stringify({ ok: false, error: "Only MyComicShop URLs are allowed" }), { headers: { ...cors, "Content-Type": "application/json" } });
-      }
-      try {
-        const r = await mcsFetch(target);
-        return new Response(r.text, { headers: { ...cors, "Content-Type": "text/html; charset=utf-8" } });
-      } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e &amp;&amp; e.message ? e.message : e) }), { headers: { ...cors, "Content-Type": "application/json" } });
-      }
-    }
     let target = null;
     if (url.pathname.startsWith("/metron/")) {
       target = "https://metron.cloud" + url.pathname.slice("/metron".length) + url.search;
@@ -621,11 +533,11 @@ export default {
       target = "https://metron.cloud" + url.pathname + url.search;
     }
     if (!target) {
-      return new Response("Issue Zero relay is running. Use /metron/api/... for Metron, /mcs-prices?series=... for MyComicShop prices.", {
+      return new Response("Issue Zero relay is running. Use /metron/api/... for Metron.", {
         headers: { ...cors, "Content-Type": "text/plain" }
       });
     }
-    const fwd = { "User-Agent": "IssueZeroRelay/3.2" };
+    const fwd = { "User-Agent": "IssueZeroRelay/2.0" };
     const auth = request.headers.get("Authorization");
     if (auth) fwd["Authorization"] = auth;
     const resp = await fetch(target, { headers: fwd });
@@ -633,119 +545,7 @@ export default {
     headers.set("Access-Control-Allow-Origin", "*");
     return new Response(resp.body, { status: resp.status, headers });
   }
-};
-
-const MCS_UA = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
-  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  "Accept-Language": "en-US,en;q=0.9",
-  "Referer": "https://www.mycomicshop.com/"
-};
-
-let mcsCookies = "";
-
-async function mcsFetch(u) {
-  const headers = Object.assign({}, MCS_UA);
-  if (mcsCookies) headers["Cookie"] = mcsCookies;
-  let resp = await fetch(u, { headers: headers });
-  try {
-    const sc = resp.headers.getSetCookie ? resp.headers.getSetCookie() : [];
-    if (sc &amp;&amp; sc.length) mcsCookies = sc.map(function (c) { return c.split(";")[0]; }).join("; ");
-  } catch (e) {}
-  let text = await resp.text();
-  if (text.length &lt; 1000) {
-    const mm = text.match(/url=([^"'&gt;\s]+)/i) || text.match(/location\.href\s*=\s*["']([^"']+)["']/i) || text.match(/window\.location\s*=\s*["']([^"']+)["']/i);
-    if (mm) {
-      const next = new URL(mm[1], u).toString();
-      const h2 = Object.assign({}, MCS_UA);
-      if (mcsCookies) h2["Cookie"] = mcsCookies;
-      resp = await fetch(next, { headers: h2 });
-      try {
-        const sc2 = resp.headers.getSetCookie ? resp.headers.getSetCookie() : [];
-        if (sc2 &amp;&amp; sc2.length) mcsCookies = sc2.map(function (c) { return c.split(";")[0]; }).join("; ");
-      } catch (e) {}
-      text = await resp.text();
-    }
-  }
-  return { resp: resp, text: text };
-}
-
-function normTitle(s) {
-  return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-function stripTags(html) {
-  return String(html || "")
-    .replace(/&lt;script[\s\S]*?&lt;\/script&gt;/gi, " ")
-    .replace(/&lt;style[\s\S]*?&lt;\/style&gt;/gi, " ")
-    .replace(/&lt;[^&gt;]+&gt;/g, " ")
-    .replace(/&amp;nbsp;/gi, " ")
-    .replace(/&amp;amp;/gi, "&amp;")
-    .replace(/&amp;#39;|&amp;apos;/gi, "'")
-    .replace(/&amp;quot;/gi, "\"")
-    .replace(/\s+/g, " ");
-}
-
-async function mcsPrices(url) {
-  const series = (url.searchParams.get("series") || "").trim();
-  const year = (url.searchParams.get("year") || "").trim();
-  if (!series) return { ok: false, error: "Missing series name" };
-  await mcsFetch("https://www.mycomicshop.com/");
-  const searchRes = await mcsFetch("https://www.mycomicshop.com/search?q=" + encodeURIComponent(series));
-  const searchHtml = searchRes.text;
-  const diag = {
-    searchStatus: searchRes.resp.status,
-    searchFinalUrl: searchRes.resp.url || "",
-    htmlLen: searchHtml.length,
-    rawTidCount: (searchHtml.match(/tid=\d+/gi) || []).length,
-    cookiesSeen: mcsCookies ? "yes" : "no",
-    rawHtml: searchHtml.slice(0, 600),
-    textStart: stripTags(searchHtml).slice(0, 240)
-  };
-  const want = normTitle(series);
-  const links = [];
-  const re = /&lt;a[^&gt;]+href="[^"]*?[?&amp;]tid=(\d+)[^"]*"[^&gt;]*&gt;([\s\S]*?)&lt;\/a&gt;/gi;
-  let m;
-  while ((m = re.exec(searchHtml)) !== null) {
-    const text = stripTags(m[2]);
-    if (text) links.push({ tid: m[1], text: text });
-  }
-  diag.anchorLinkCount = links.length;
-  let pick = null;
-  for (const L of links) { const t = normTitle(L.text); if (t.startsWith(want) &amp;&amp; (!year || t.indexOf(year) !== -1)) { pick = L; break; } }
-  if (!pick) for (const L of links) { if (normTitle(L.text).startsWith(want)) { pick = L; break; } }
-  if (!pick &amp;&amp; links.length) pick = links[0];
-  if (!pick) return { ok: false, error: "Series not found on MyComicShop", diag: diag };
-  const pageRes = await mcsFetch("https://www.mycomicshop.com/search?minyr=1901&amp;tid=" + pick.tid + "&amp;mingr=0");
-  if (!pageRes.resp.ok) return { ok: false, error: "MyComicShop series page returned HTTP " + pageRes.resp.status, diag: diag };
-  const text = stripTags(pageRes.text);
-  diag.seriesPageLen = text.length;
-  diag.seriesTextStart = text.slice(0, 240);
-  const issues = {};
-  const parts = text.split(/Issue #/);
-  for (let i = 1; i &lt; parts.length; i++) {
-    const cm = parts[i].match(/^\s*([A-Za-z0-9][A-Za-z0-9.\-]*)/);
-    if (!cm) continue;
-    const code = cm[1].toUpperCase();
-    const block = parts[i].slice(0, 6000);
-    const grades = issues[code] ? issues[code].grades : {};
-    const gre = /(CGC\s*\d+(?:\.\d+)?|CBCS\s*\d+(?:\.\d+)?|Near Mint|NM[-+]?\s*\d+(?:\.\d+)?|VF\/NM\s*\d+(?:\.\d+)?|VF[-+]?\s*\d+(?:\.\d+)?|Very Fine|FN\/VF\s*\d+(?:\.\d+)?|FN[-+]?\s*\d+(?:\.\d+)?|Fine|VG\/FN\s*\d+(?:\.\d+)?|VG[-+]?\s*\d+(?:\.\d+)?|Very Good|GD[-+]?\s*\d+(?:\.\d+)?|Good|Fair|Poor)(?:[^$]{0,30}?)\$([\d,]+\.\d{2})/g;
-    let g;
-    while ((g = gre.exec(block)) !== null) {
-      const label = g[1].replace(/\s+/g, " ").trim();
-      const price = parseFloat(g[2].replace(/,/g, ""));
-      if (!isFinite(price)) continue;
-      if (!(label in grades) || price &lt; grades[label]) grades[label] = price;
-    }
-    let cover = issues[code] ? issues[code].cover : null;
-    const cov = block.match(/Cover price \$?([\d,]+\.\d{2})/);
-    if (cov &amp;&amp; cover === null) cover = parseFloat(cov[1].replace(/,/g, ""));
-    if (Object.keys(grades).length || cover !== null) issues[code] = { grades: grades, cover: cover };
-  }
-  if (!Object.keys(issues).length) return { ok: false, error: "No priced issues found on the MyComicShop page for " + pick.text, diag: diag };
-  return { ok: true, series: series, year: year || null, tid: pick.tid, title: pick.text, issues: issues };
-}
-</textarea>
+};</textarea>
       <div class="sheet-actions"><button class="btn small" type="button" id="copyRelayCodeBtn">Copy Worker code</button></div>
       <p class="status-msg" id="relayCopyStatus"></p>
     </details>
@@ -756,20 +556,6 @@ async function mcsPrices(url) {
       <button class="btn" type="button" id="mcsImportBtn">Import MyComicShop lists from a file</button>
       <input type="file" id="mcsImportFile" accept=".json,application/json" class="hidden" />
     </div>
-    <div class="sheet-actions" style="margin-top:10px">
-      <button class="btn" type="button" id="mcsValuesImportBtn">Import MyComicShop values from a file</button>
-      <input type="file" id="mcsValuesImportFile" accept=".json,application/json" class="hidden" />
-    </div>
-    <p class="status-msg" id="mcsValuesStatus"></p>
-    <div class="sheet-actions hidden" id="mcsValuesApplyRow">
-      <button class="btn red" type="button" id="mcsValuesApplyBtn">Apply values to my collection</button>
-      <label style="display:flex;align-items:center;gap:8px;font-size:.92rem"><input type="checkbox" id="mcsValuesOverwrite" /> Replace values I entered myself</label>
-    </div>
-    <p class="status-msg" id="mcsValuesApplyStatus"></p>
-    <div class="sheet-actions" style="margin-top:10px">
-      <button class="btn" type="button" id="mcsLiveBtn">Check live prices &amp; re-price collection</button>
-    </div>
-    <p class="status-msg" id="mcsLiveStatus"></p>
     <label class="flabel" for="mcsFeedInput" style="margin-top:14px">MyComicShop feed URL</label>
     <input class="field-input" id="mcsFeedInput" placeholder="https://…your private feed address…" autocomplete="off" spellcheck="false" inputmode="url" />
     <div class="sheet-actions">
@@ -799,7 +585,7 @@ async function mcsPrices(url) {
 "use strict";
 /* ---------- storage ---------- */
 function load(key, fallback){ try{ var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }catch(e){ return fallback; } }
-function save(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){ toast("Storage is full — try removing large cover photos."); } }
+function save(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); if (key === "iz_comics" || key === "iz_wishlist") scheduleSafetySnapshot(); }catch(e){ toast("Storage is full — try removing large cover photos."); } }
 var comics = load("iz_comics", []);
 var wishlist = load("iz_wishlist", []);
 var metronUser = ""; try{ metronUser = localStorage.getItem("iz_metron_user") || ""; }catch(e){}
@@ -808,11 +594,92 @@ try{ localStorage.removeItem("iz_cvkey"); }catch(e){}
 var relayUrl = ""; try{ relayUrl = (localStorage.getItem("iz_relay") || "").trim().replace(/\/+$/, ""); }catch(e){}
 var mcsFeedUrl = ""; try{ mcsFeedUrl = (localStorage.getItem("iz_mcs_feed") || "").trim(); }catch(e){}
 var mcsFeed = load("iz_mcs_cache", null);
-var mcsValues = load("iz_mcs_values", null);
-var mcsLive = load("iz_mcs_live", {});
 function normalizeRelay(v){ return String(v || "").trim().replace(/\/+$/, ""); }
 function relayBase(){ return normalizeRelay(relayUrl); }
 function usingRelay(){ return !!relayBase(); }
+
+/* ---------- persistent storage + IndexedDB safety copy ----------
+   localStorage stays the primary store, with the same keys and formats
+   as always. Two layers protect it:
+   1. On startup the app asks the browser to mark this origin's storage
+      persistent, so it isn't evicted under storage pressure.
+   2. A second copy of the important data (collection, wishlist,
+      Metron username, relay, theme — never the Metron password) is
+      kept in IndexedDB and refreshed whenever the collection, the
+      wishlist, or the Metron login/relay is saved. On startup, if the
+      localStorage collection is empty but the safety copy has comics,
+      the data is restored into localStorage before the first render
+      (see the boot code at the bottom). If IndexedDB is unavailable,
+      every call here quietly no-ops and the app works exactly as
+      before. */
+try{
+  if (navigator.storage && typeof navigator.storage.persist === "function"){
+    var persistReq = navigator.storage.persist();
+    if (persistReq && typeof persistReq.catch === "function") persistReq.catch(function(){});
+  }
+}catch(e){}
+var SAFETY_DB = "issue-zero-backup", SAFETY_STORE = "snapshots", SAFETY_KEY = "main";
+var safetyTimer = null;
+function safetyDb(){
+  return new Promise(function(resolve, reject){
+    if (typeof indexedDB === "undefined"){ reject(new Error("IndexedDB unavailable")); return; }
+    var req;
+    try{ req = indexedDB.open(SAFETY_DB, 1); }catch(e){ reject(e); return; }
+    req.onupgradeneeded = function(){ try{ req.result.createObjectStore(SAFETY_STORE); }catch(e){} };
+    req.onsuccess = function(){ resolve(req.result); };
+    req.onerror = function(){ reject(req.error || new Error("IndexedDB open failed")); };
+    req.onblocked = function(){ reject(new Error("IndexedDB blocked")); };
+  });
+}
+function safetySnapshotData(){
+  var theme = "";
+  try{ theme = localStorage.getItem("iz_theme") || ""; }catch(e){}
+  return { comics: comics, wishlist: wishlist, metronUser: metronUser, relay: relayUrl, theme: theme, savedAt: Date.now() };
+}
+function writeSafetySnapshot(){
+  safetyDb().then(function(db){
+    try{
+      var tx = db.transaction(SAFETY_STORE, "readwrite");
+      tx.objectStore(SAFETY_STORE).put(safetySnapshotData(), SAFETY_KEY);
+      tx.oncomplete = function(){ try{ db.close(); }catch(e){} };
+      tx.onerror = function(){ try{ db.close(); }catch(e){} };
+      tx.onabort = function(){ try{ db.close(); }catch(e){} };
+    }catch(e){ try{ db.close(); }catch(e2){} }
+  }).catch(function(){});
+}
+function scheduleSafetySnapshot(){
+  if (safetyTimer) clearTimeout(safetyTimer);
+  safetyTimer = setTimeout(writeSafetySnapshot, 400);
+}
+function readSafetySnapshot(){
+  return safetyDb().then(function(db){
+    return new Promise(function(resolve){
+      var out = null, settled = false;
+      function done(){ if (settled) return; settled = true; try{ db.close(); }catch(e){} resolve(out); }
+      try{
+        var tx = db.transaction(SAFETY_STORE, "readonly");
+        var req = tx.objectStore(SAFETY_STORE).get(SAFETY_KEY);
+        req.onsuccess = function(){ out = req.result || null; };
+        req.onerror = function(){ out = null; };
+        tx.oncomplete = done;
+        tx.onabort = done;
+        tx.onerror = done;
+      }catch(e){ done(); }
+    });
+  }).catch(function(){ return null; });
+}
+function clearSafetySnapshot(){
+  if (safetyTimer){ clearTimeout(safetyTimer); safetyTimer = null; }
+  safetyDb().then(function(db){
+    try{
+      var tx = db.transaction(SAFETY_STORE, "readwrite");
+      tx.objectStore(SAFETY_STORE).delete(SAFETY_KEY);
+      tx.oncomplete = function(){ try{ db.close(); }catch(e){} };
+      tx.onerror = function(){ try{ db.close(); }catch(e){} };
+      tx.onabort = function(){ try{ db.close(); }catch(e){} };
+    }catch(e){ try{ db.close(); }catch(e2){} }
+  }).catch(function(){});
+}
 
 function hasMetronCreds(){ return !!(metronUser && metronPass); }
 function hasAnyLookup(){ return hasMetronCreds(); }
@@ -856,6 +723,7 @@ applyTheme(savedTheme || (window.matchMedia && window.matchMedia("(prefers-color
 $("themeBtn").addEventListener("click", function(){
   var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
   applyTheme(next); try{ localStorage.setItem("iz_theme", next); }catch(e){}
+  scheduleSafetySnapshot();
 });
 
 /* ---------- overlays ---------- */
@@ -894,7 +762,7 @@ function filteredComics(){
   var list = comics.filter(function(c){
     if (pub && c.publisher !== pub) return false;
     if ($("searchInput").value.trim()){
-      var hay = normName(c.series) + " #" + c.issue + " " + normName(c.story) + " " + normName(c.box) + " " + normName(c.variant) + " " + normName(c.event);
+      var hay = normName(c.series) + " #" + c.issue + " " + normName(c.story) + " " + normName(c.box) + " " + normName(c.variant);
       var terms = $("searchInput").value.toLowerCase().replace("#"," ").split(/\s+/).filter(Boolean);
       for (var i=0;i<terms.length;i++){ if (hay.indexOf(normName(terms[i]) || terms[i]) === -1 && hay.indexOf(terms[i]) === -1) return false; }
     }
@@ -919,206 +787,33 @@ function renderGallery(){
   var g = $("gallery");
   $("emptyState").style.display = comics.length === 0 ? "block" : "none";
   if (!list.length){ g.innerHTML = comics.length ? '<p style="color:var(--muted);margin-top:18px">No comics match that search or filter.</p>' : ""; return; }
-  var mode = load("iz_group_mode", "series");
-  var gsel = $("groupSelect"); if (gsel) gsel.value = mode;
-  function cardFor(c){
-    return '<button class="cover-card" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="cover-meta"><span class="iss">#' + esc(c.issue) + '</span><br/><span class="yr">' + esc(c.year || "") + '</span>' + (c.variant ? '<br/><span class="var">' + esc(c.variant) + "</span>" : "") + "</span></button>";
-  }
-  function seriesSection(title, items, publisher){
-    return '<section class="series-block"><div class="series-head"><h2>' + esc(title) + '</h2><span class="count">' + items.length + (items.length === 1 ? " issue" : " issues") + '</span>' + (publisher ? '<span class="pub">' + esc(publisher) + "</span>" : "") + '</div><div class="cover-grid">' + items.map(cardFor).join("") + "</div></section>";
-  }
-  var html = "";
-  if (mode === "event"){
-    var groups = {}, order = [];
-    list.forEach(function(c){ var cev = comicEvent(c); var k = normName(c.series) + "|" + (c.year || "") + (cev ? "|EVT:" + normName(cev.name) : ""); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, year: c.year || "", items: [], forcedEvent: cev || null }; order.push(k); } groups[k].items.push(c); });
-    var byEvent = {}, standaloneSubs = [];
-    order.forEach(function(k){ var gr = groups[k]; gr.event = gr.forcedEvent || eventForGroup(gr.title, gr.year); if (gr.event){ (byEvent[gr.event.name] = byEvent[gr.event.name] || []).push(gr); } });
-    var active = {};
-    Object.keys(byEvent).forEach(function(n){ if (byEvent[n].length >= 2) active[n] = byEvent[n]; });
-    order.forEach(function(k){ var gr = groups[k]; if (!gr.event || !active[gr.event.name]) standaloneSubs.push(gr); });
-    var merged = {}, mergedOrder = [];
-    standaloneSubs.forEach(function(gr){ var k = normName(gr.title); if (!merged[k]){ merged[k] = { title: gr.title, publisher: gr.publisher, items: [] }; mergedOrder.push(k); } gr.items.forEach(function(c){ merged[k].items.push(c); }); });
-    function issueSort(a, b){ var na = parseFloat(baseIssueNumber(a.issue)), nb = parseFloat(baseIssueNumber(b.issue)); if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb; return String(a.issue).localeCompare(String(b.issue)); }
-    var evParts = Object.keys(active).sort().map(function(name){
-      var members = active[name].slice().sort(function(a, b){ return normName(a.title).localeCompare(normName(b.title)); });
-      var ev = members[0].event;
-      var tot = members.reduce(function(a, m){ return a + m.items.length; }, 0);
-      var inner = members.map(function(m){
-        var items = m.items.slice().sort(issueSort);
-        return '<div class="event-sub"><h4>' + esc(m.title) + (m.year ? " \u2014 " + m.year : "") + '</h4><div class="cover-grid">' + items.map(cardFor).join("") + "</div></div>";
-      }).join("");
-      return '<section class="series-block event-block"><div class="series-head"><h2>' + esc(ev.name) + (ev.years && ev.years.length === 1 ? " \u2014 " + ev.years[0] : "") + '</h2><span class="count">' + tot + (tot === 1 ? " issue" : " issues") + " \u00b7 " + members.length + ' titles</span></div>' + inner + "</section>";
-    });
-    html = evParts.join("") + mergedOrder.map(function(k){ var gr = merged[k]; return seriesSection(gr.title, gr.items, gr.publisher); }).join("");
-  } else {
-    var groups2 = {}, order2 = [];
-    list.forEach(function(c){ var k = normName(c.series); if (!groups2[k]){ groups2[k] = { title: c.series, publisher: c.publisher, items: [] }; order2.push(k); } groups2[k].items.push(c); });
-    html = order2.map(function(k){ var gr = groups2[k]; return seriesSection(gr.title, gr.items, gr.publisher); }).join("");
-  }
-  g.innerHTML = html;
+  var groups = {}, order = [];
+  list.forEach(function(c){ var k = normName(c.series); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, items: [] }; order.push(k); } groups[k].items.push(c); });
+  g.innerHTML = order.map(function(k){
+    var gr = groups[k];
+    var cards = gr.items.map(function(c){
+      return '<button class="cover-card" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="cover-meta"><span class="iss">#' + esc(c.issue) + '</span><br/><span class="yr">' + esc(c.year || "") + '</span>' + (c.variant ? '<br/><span class="var">' + esc(c.variant) + "</span>" : "") + "</span></button>";
+    }).join("");
+    return '<section class="series-block"><div class="series-head"><h2>' + esc(gr.title) + '</h2><span class="count">' + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + '</span>' + (gr.publisher ? '<span class="pub">' + esc(gr.publisher) + "</span>" : "") + '</div><div class="cover-grid">' + cards + "</div></section>";
+  }).join("");
   g.querySelectorAll("[data-detail]").forEach(function(b){ b.addEventListener("click", function(){ openDetail(b.getAttribute("data-detail")); }); });
-}
-/* ---------- gap finder ----------
-   A run's gaps are the plain issue numbers between the lowest and
-   highest number owned that aren't owned in any form. Variant-coded
-   issues ("22.NOWA", "1A") count as owning their plain number via
-   baseIssueNumber — the same rule the cover lookup uses — so a variant
-   never shows up as a false gap. Missing numbers are cross-checked
-   against the in-app wishlist and the imported MyComicShop want list. */
-var gapRuns = [];
-function gapIssueInt(issue){
-  var b = baseIssueNumber(issue);
-  return /^\d+$/.test(b) ? parseInt(b, 10) : null;
-}
-function gapListStatus(series, n){
-  var onWish = wishlist.some(function(w){ return normName(w.series) === normName(series) && gapIssueInt(w.issue) === n; });
-  var onMcs = mcsList("wantlist").some(function(w){ return normName(w.series) === normName(series) && gapIssueInt(w.issue) === n; });
-  return { wish: onWish, mcs: onMcs, any: onWish || onMcs };
-}
-function gapRangeText(missing){
-  var parts = [], i = 0;
-  while (i < missing.length){
-    var start = missing[i], end = start;
-    while (i + 1 < missing.length && missing[i + 1] === end + 1){ i++; end = missing[i]; }
-    parts.push(end > start ? "#" + start + "\u2013" + end : "#" + start);
-    i++;
-  }
-  return parts.join(", ");
-}
-function gapAddToWishlist(runIdx, n){
-  var gr = gapRuns[runIdx]; if (!gr) return;
-  if (gapListStatus(gr.title, n).any){ toast(gr.title + " #" + n + " is already on a want list."); return; }
-  wishlist.push({ id: uid(), series: gr.title, issue: String(n), year: gr.year ? String(gr.year) : "", publisher: gr.publisher || "", max: "", notes: "Added from Gap Finder" });
-  save("iz_wishlist", wishlist);
-  renderAll();
-  toast("Added " + gr.title + " #" + n + " to your wishlist.");
-}
-/* ---------- event runs ----------
-   Some "runs" are really one crossover event told across many titles:
-   Age of Apocalypse (1995) replaced the regular X-Men titles for four
-   months, so Amazing X-Men, Astonishing X-Men, Gambit & the X-Ternals,
-   Weapon X and the rest are chapters of one run, not separate series.
-   When two or more titles from a known event are owned, Series Runs
-   groups them under one event card — each title keeps its own section
-   (covers, chips, gaps) inside it. Titles are matched in normName form
-   (which drops "the" and punctuation) AND by year, so the 2013 Amazing
-   X-Men or the 2004 Astonishing X-Men are never pulled in. */
-var EVENT_GROUPS = [
-  { name: "Age of Apocalypse", years: [1995], titles: ["amazing x men", "astonishing x men", "gambit x ternals", "gambit and x ternals", "weapon x", "factor x", "x man", "x universe", "generation next", "x calibre", "x men chronicles", "age of apocalypse chosen", "age of apocalypse", "x men alpha", "x men omega"] }
-];
-/* A single comic's event, when it doesn't come from its series title:
-   an Event tag the owner typed in the Edit form wins; otherwise a story
-   title naming the arc counts (the 2000 "Ages of Apocalypse" chapters
-   ran inside Uncanny X-Men, Wolverine and other ongoing titles, so
-   title+year matching can never see them). */
-var pickSeriesNames = [], pickEventNames = [];
-function comicEvent(c){
-  if (c.event && String(c.event).trim()) return { name: String(c.event).trim() };
-  var st = (c.story || "").toLowerCase();
-  if (st.indexOf("age of apocalypse") !== -1 || st.indexOf("ages of apocalypse") !== -1) return EVENT_GROUPS[0];
-  return null;
-}
-function eventForGroup(title, year){
-  var nn = normName(title), y = parseInt(year, 10);
-  for (var i = 0; i < EVENT_GROUPS.length; i++){
-    var ev = EVENT_GROUPS[i];
-    if (ev.years.indexOf(y) !== -1 && ev.titles.indexOf(nn) !== -1) return ev;
-  }
-  return null;
 }
 function renderRuns(){
   var groups = {}, order = [];
-  comics.forEach(function(c){ var cev = comicEvent(c); var k = normName(c.series) + "|" + (c.volumeId || "") + "|" + (c.year || "") + (cev ? "|EVT:" + normName(cev.name) : ""); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, items: [], forcedEvent: cev || null }; order.push(k); } groups[k].items.push(c); });
+  comics.forEach(function(c){ var k = normName(c.series) + "|" + (c.volumeId || "") + "|" + (c.year || ""); if (!groups[k]){ groups[k] = { title: c.series, publisher: c.publisher, items: [] }; order.push(k); } groups[k].items.push(c); });
   order.sort(function(a,b){ return normName(groups[a].title).localeCompare(normName(groups[b].title)); });
   $("runsEmpty").style.display = comics.length === 0 ? "block" : "none";
-  gapRuns = [];
-  var totalMissing = 0, seriesWithGaps = 0, closest = null;
-  var infos = order.map(function(k){
+  $("runsList").innerHTML = order.map(function(k){
     var gr = groups[k];
+    var nums = gr.items.map(function(c){ return parseFloat(c.issue); }).filter(function(n){ return !isNaN(n); });
+    var owned = {}; gr.items.forEach(function(c){ owned[String(c.issue)] = true; });
+    var missing = [];
+    if (nums.length > 1){ var min = Math.floor(Math.min.apply(null, nums)), max = Math.ceil(Math.max.apply(null, nums)); for (var i = min; i <= max; i++){ if (!owned[String(i)]) missing.push(i); } }
+    var chips = gr.items.slice().sort(function(a,b){ return (parseFloat(a.issue)||0) - (parseFloat(b.issue)||0); }).map(function(c){ return '<span class="chip">#' + esc(c.issue) + "</span>"; }).join("") + missing.map(function(m){ return '<span class="chip missing">#' + m + " missing</span>"; }).join("");
     var years = gr.items.map(function(c){ return parseInt(c.year); }).filter(Boolean);
     var yr = years.length ? Math.min.apply(null, years) : "";
-    var ownedInts = {}, extras = [];
-    gr.items.forEach(function(c){ var n = gapIssueInt(c.issue); if (n === null){ extras.push(c); } else { (ownedInts[n] = ownedInts[n] || []).push(c); } });
-    var ints = Object.keys(ownedInts).map(function(s){ return parseInt(s, 10); }).sort(function(a,b){ return a - b; });
-    var missing = [], min = null, max = null, span = 0, pct = null;
-    if (ints.length){
-      min = ints[0]; max = ints[ints.length - 1]; span = max - min + 1;
-      for (var i = min; i <= max; i++){ if (!ownedInts[i]) missing.push(i); }
-      pct = Math.round(ints.length / span * 100);
-    }
-    var runIdx = gapRuns.length;
-    gapRuns.push({ title: gr.title, publisher: gr.publisher, year: yr, missing: missing.slice() });
-    totalMissing += missing.length;
-    if (missing.length) seriesWithGaps++;
-    if (missing.length && ints.length >= 2 && pct !== null && (!closest || pct > closest.pct || (pct === closest.pct && missing.length < closest.missing.length))) closest = { title: gr.title, pct: pct, missing: missing };
-    var chips = "";
-    if (ints.length){
-      for (var n = min; n <= max; n++){
-        if (ownedInts[n]){ ownedInts[n].slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ chips += '<span class="chip">#' + esc(c.issue) + "</span>"; }); }
-        else {
-          var st = gapListStatus(gr.title, n);
-          if (st.any) chips += '<span class="chip missing on-list">#' + n + " missing \u00b7 " + (st.mcs && st.wish ? "on both lists" : st.mcs ? "on MyComicShop list" : "on wishlist") + "</span>";
-          else chips += '<button class="chip missing" type="button" data-gap-add="' + runIdx + ":" + n + '" title="Add to wishlist">#' + n + " missing \u00b7 tap to hunt</button>";
-        }
-      }
-    }
-    extras.slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ chips += '<span class="chip">#' + esc(c.issue) + "</span>"; });
-    var tiles = "";
-    if (ints.length){
-      for (var tn = min; tn <= max; tn++){
-        if (ownedInts[tn]){ ownedInts[tn].slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ tiles += '<button class="run-cover" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="rc-iss">#' + esc(c.issue) + "</span></button>"; }); }
-        else tiles += '<span class="run-cover"><span class="cover-frame rc-missing-frame"><span class="no-cover">#' + tn + "<br/>missing</span></span>" + '<span class="rc-iss missing">#' + tn + "</span></span>";
-      }
-    }
-    extras.slice().sort(function(a,b){ return String(a.issue).localeCompare(String(b.issue)); }).forEach(function(c){ tiles += '<button class="run-cover" type="button" data-detail="' + c.id + '"><span class="cover-frame">' + coverHTML(c) + '</span><span class="rc-iss">#' + esc(c.issue) + "</span></button>"; });
-    var notListed = missing.filter(function(n){ return !gapListStatus(gr.title, n).any; });
-    var sub = esc(gr.publisher || "") + (gr.publisher ? " \u00b7 " : "") + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + " owned";
-    if (span >= 2) sub += " \u00b7 " + ints.length + " of " + span + " issues between #" + min + " and #" + max + " \u00b7 " + pct + "%";
-    var body = "";
-    if (span >= 2) body += '<div class="run-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>';
-    if (tiles) body += '<div class="run-covers">' + tiles + "</div>";
-    body += '<div class="issue-chips">' + chips + "</div>";
-    if (missing.length) body += '<p class="run-note">Missing: <strong>' + esc(gapRangeText(missing)) + "</strong></p>";
-    else if (span >= 2) body += '<p class="run-note">Complete \u2014 no gaps between #' + min + " and #" + max + ".</p>";
-    if (notListed.length) body += '<div class="gap-actions"><button class="btn small" type="button" data-gap-add-all="' + runIdx + '">Add all ' + notListed.length + (notListed.length === 1 ? " missing issue" : " missing issues") + " to wishlist</button></div>";
-    return { title: gr.title, publisher: gr.publisher, year: yr, items: gr.items, missing: missing, span: span, pct: pct, sub: sub, body: body, event: null, forcedEvent: gr.forcedEvent || null };
-  });
-  var byEvent = {}, standalone = [];
-  infos.forEach(function(info){ info.event = info.forcedEvent || eventForGroup(info.title, info.year); if (info.event){ (byEvent[info.event.name] = byEvent[info.event.name] || []).push(info); } });
-  var activeEvents = {};
-  Object.keys(byEvent).forEach(function(name){ if (byEvent[name].length >= 2) activeEvents[name] = byEvent[name]; });
-  infos.forEach(function(info){ if (!info.event || !activeEvents[info.event.name]) standalone.push(info); });
-  function runCardHTML(info){
-    return '<div class="run-card"><h3>' + esc(info.title) + (info.year ? " \u2014 " + info.year : "") + '</h3><p class="run-sub">' + info.sub + "</p>" + info.body + "</div>";
-  }
-  var parts = [];
-  Object.keys(activeEvents).sort().forEach(function(name){
-    var members = activeEvents[name].slice().sort(function(a,b){ return normName(a.title).localeCompare(normName(b.title)); });
-    var ev = members[0].event;
-    var tot = members.reduce(function(a,m){ return a + m.items.length; }, 0);
-    var evMiss = members.reduce(function(a,m){ return a + m.missing.length; }, 0);
-    var inner = members.map(function(m){ return '<div class="event-sub"><h4>' + esc(m.title) + (m.year ? " \u2014 " + m.year : "") + '</h4><p class="run-sub">' + m.sub + "</p>" + m.body + "</div>"; }).join("");
-    parts.push('<div class="run-card event-card"><h3>' + esc(ev.name) + (ev.years && ev.years.length === 1 ? " \u2014 " + ev.years[0] : "") + '</h3><p class="run-sub">Event run \u00b7 ' + tot + (tot === 1 ? " issue" : " issues") + " owned across " + members.length + " titles" + (evMiss ? " \u00b7 " + evMiss + (evMiss === 1 ? " missing issue" : " missing issues") + " within their spans" : " \u00b7 no gaps within their spans") + "</p>" + inner + "</div>");
-  });
-  standalone.forEach(function(info){ parts.push(runCardHTML(info)); });
-  var cards = parts.join("");
-  var gs = $("gapSummary");
-  if (!comics.length){ gs.innerHTML = ""; }
-  else if (!totalMissing){ gs.innerHTML = '<div class="gap-summary"><h3>Gap Finder</h3><p>No gaps \u2014 every series you own is complete between its first and last issue. Nice collecting.</p></div>'; }
-  else {
-    gs.innerHTML = '<div class="gap-summary"><h3>Gap Finder</h3><p>You have <strong>' + totalMissing + (totalMissing === 1 ? " missing issue" : " missing issues") + "</strong> across <strong>" + seriesWithGaps + (seriesWithGaps === 1 ? " series" : " series") + "</strong>."
-      + (closest ? " Closest to complete: <strong>" + esc(closest.title) + "</strong> \u2014 " + closest.pct + "% there, missing " + esc(gapRangeText(closest.missing)) + "." : "")
-      + "</p><p>Red dashed chips are gaps. Tap one to add that issue to your wishlist; grey chips are gaps already on your wishlist or MyComicShop want list.</p></div>";
-  }
-  $("runsList").innerHTML = cards;
-  $("runsList").querySelectorAll("[data-gap-add]").forEach(function(b){ b.addEventListener("click", function(){ var p = b.getAttribute("data-gap-add").split(":"); gapAddToWishlist(parseInt(p[0], 10), parseInt(p[1], 10)); }); });
-  $("runsList").querySelectorAll("[data-gap-add-all]").forEach(function(b){ b.addEventListener("click", function(){
-    var gr = gapRuns[parseInt(b.getAttribute("data-gap-add-all"), 10)]; if (!gr) return;
-    var added = 0;
-    gr.missing.forEach(function(n){ if (!gapListStatus(gr.title, n).any){ wishlist.push({ id: uid(), series: gr.title, issue: String(n), year: gr.year ? String(gr.year) : "", publisher: gr.publisher || "", max: "", notes: "Added from Gap Finder" }); added++; } });
-    if (added){ save("iz_wishlist", wishlist); renderAll(); toast("Added " + added + (added === 1 ? " missing issue" : " missing issues") + " from " + gr.title + " to your wishlist."); }
-  }); });
-  $("runsList").querySelectorAll("[data-detail]").forEach(function(b){ b.addEventListener("click", function(){ openDetail(b.getAttribute("data-detail")); }); });
+    return '<div class="run-card"><h3>' + esc(gr.title) + (yr ? " — " + yr : "") + '</h3><p class="run-sub">' + esc(gr.publisher || "") + (gr.publisher ? " · " : "") + gr.items.length + (gr.items.length === 1 ? " issue" : " issues") + ' owned</p><div class="issue-chips">' + chips + '</div>' + (missing.length ? '<p class="run-note"><strong>Gaps:</strong> missing ' + missing.map(function(m){ return "#" + m; }).join(", ") + " between #" + Math.min.apply(null, nums) + " and #" + Math.max.apply(null, nums) + ".</p>" : (nums.length > 1 ? '<p class="run-note">No gaps in this stretch — nice run.</p>' : "")) + "</div>";
+  }).join("");
 }
 function renderWish(){
   $("wishEmpty").style.display = wishlist.length === 0 ? "block" : "none";
@@ -1133,7 +828,7 @@ function renderWish(){
     toast("Nice find — fill in your copy's details and save.");
   }); });
 }
-function renderAll(){ rebuildCoverCache(); renderStats(); renderGallery(); renderRuns(); renderWish(); renderMcs(); }
+function renderAll(){ rebuildCoverCache(); renderStats(); renderGallery(); renderRuns(); renderWish(); renderMcs(); updateBackupBanner(); }
 
 /* ---------- views ---------- */
 document.querySelectorAll(".tab").forEach(function(t){ t.addEventListener("click", function(){
@@ -1145,7 +840,6 @@ document.querySelectorAll(".tab").forEach(function(t){ t.addEventListener("click
 $("searchInput").addEventListener("input", renderGallery);
 $("pubFilter").addEventListener("change", renderGallery);
 $("sortSelect").addEventListener("change", renderGallery);
-$("groupSelect").addEventListener("change", function(){ save("iz_group_mode", $("groupSelect").value); renderGallery(); });
 
 /* ---------- detail ---------- */
 function openDetail(id){
@@ -1156,7 +850,7 @@ function openDetail(id){
   $("detailCoverWrap").innerHTML = c.cover ? '<img class="detail-cover" src="' + esc(c.cover) + '" alt="Cover of ' + esc(c.series) + ' #' + esc(c.issue) + '" />' : '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>';
   var dimg = $("detailCoverWrap").querySelector("img");
   if (dimg) dimg.addEventListener("error", function(){ $("detailCoverWrap").innerHTML = '<div class="cover-frame" style="width:170px"><div class="no-cover">No cover image</div></div>'; });
-  var rows = [["Series", c.series], ["Issue", "#" + c.issue], ["Variant", c.variant], ["Year", c.year], ["Publisher", c.publisher], ["Story", c.story], ["Event", c.event], ["Condition", c.condition], ["Paid", c.price ? money(c.price) : ""], ["Est. value", c.value ? money(c.value) + (c.valueSrc === "mcs" ? " \u2014 MyComicShop" + (c.valueGrade ? " " + c.valueGrade : "") + " price" : "") : ""], ["Storage box", c.box], ["Barcode", c.barcode], ["Notes", c.notes]];
+  var rows = [["Series", c.series], ["Issue", "#" + c.issue], ["Variant", c.variant], ["Year", c.year], ["Publisher", c.publisher], ["Story", c.story], ["Condition", c.condition], ["Paid", c.price ? money(c.price) : ""], ["Est. value", c.value ? money(c.value) : ""], ["Storage box", c.box], ["Barcode", c.barcode], ["Notes", c.notes]];
   $("detailRows").innerHTML = rows.filter(function(r){ return r[1]; }).map(function(r){ return '<div class="drow"><span class="dk">' + esc(r[0]) + '</span><span>' + esc(r[1]) + "</span></div>"; }).join("");
   resetDetailCoverPicker();
   openOverlay("detailOverlay");
@@ -1245,7 +939,7 @@ function openAdd(editId){
   $("dupWarn").classList.remove("show");
   $("addTitle").textContent = editId ? "Edit comic" : "Add comic";
   $("deleteComicBtn").classList.toggle("hidden", !editId);
-  ["fId","fSeries","fIssue","fVariant","fYear","fPublisher","fStory","fEvent","fBox","fPrice","fValue","fBarcode","fNotes","lkSeries","lkIssue","lkYear","bcInput","bcAddon"].forEach(function(id){ $(id).value = ""; });
+  ["fId","fSeries","fIssue","fVariant","fYear","fPublisher","fStory","fBox","fPrice","fValue","fBarcode","fNotes","lkSeries","lkIssue","lkYear","bcInput","bcAddon"].forEach(function(id){ $(id).value = ""; });
   $("fCondition").value = ""; $("fCoverUrl").value = ""; $("fVolumeId").value = ""; $("fCoverFile").value = "";
   $("lookupStatus").textContent = ""; $("lookupStatus").className = "status-msg"; $("runPicker").innerHTML = ""; $("lookupPreview").classList.add("hidden");
   resetSearchCoverPicker();
@@ -1254,26 +948,10 @@ function openAdd(editId){
   $("lookupBtn").disabled = !hasAnyLookup(); $("lookupBtn").style.opacity = hasAnyLookup() ? "1" : ".55";
   if (editId){
     var c = comics.filter(function(x){ return x.id === editId; })[0]; if (!c) return;
-    $("fId").value = c.id; $("fSeries").value = c.series || ""; $("fIssue").value = c.issue || ""; $("fVariant").value = c.variant || ""; $("fYear").value = c.year || ""; $("fPublisher").value = c.publisher || ""; $("fStory").value = c.story || ""; $("fEvent").value = c.event || ""; $("fCondition").value = c.condition || ""; $("fBox").value = c.box || ""; $("fPrice").value = c.price || ""; $("fValue").value = c.value || ""; $("fBarcode").value = c.barcode || ""; $("fNotes").value = c.notes || ""; $("fCoverUrl").value = c.cover && c.cover.indexOf("data:") !== 0 ? c.cover : ""; $("fVolumeId").value = c.volumeId || "";
+    $("fId").value = c.id; $("fSeries").value = c.series || ""; $("fIssue").value = c.issue || ""; $("fVariant").value = c.variant || ""; $("fYear").value = c.year || ""; $("fPublisher").value = c.publisher || ""; $("fStory").value = c.story || ""; $("fCondition").value = c.condition || ""; $("fBox").value = c.box || ""; $("fPrice").value = c.price || ""; $("fValue").value = c.value || ""; $("fBarcode").value = c.barcode || ""; $("fNotes").value = c.notes || ""; $("fCoverUrl").value = c.cover && c.cover.indexOf("data:") !== 0 ? c.cover : ""; $("fVolumeId").value = c.volumeId || "";
     if (c.cover && c.cover.indexOf("data:") === 0){ $("fCoverUrl").value = c.cover; }
     setMethod("manual");
   } else { setMethod("search"); }
-  /* Suggestion lists are built from the live collection every time the
-     form opens: known events first, then event tags already in use, then
-     every series owned (A-Z) — so a series from a newly added book is in
-     the dropdown from then on, with no app update needed. */
-  var seriesNames = [], sSeen = {};
-  comics.forEach(function(x){ var k = normName(x.series); if (x.series && !sSeen[k]){ sSeen[k] = 1; seriesNames.push(x.series); } });
-  seriesNames.sort(function(a, b){ return normName(a).localeCompare(normName(b)); });
-  var evNames = [], evSeen = {};
-  function evPush(n){ var k = normName(n); if (n && !evSeen[k]){ evSeen[k] = 1; evNames.push(n); } }
-  EVENT_GROUPS.forEach(function(e){ evPush(e.name); });
-  comics.forEach(function(x){ evPush(x.event); });
-  seriesNames.forEach(evPush);
-  pickSeriesNames = seriesNames;
-  pickEventNames = evNames;
-  $("seriesPickList").classList.add("hidden");
-  $("eventPickList").classList.add("hidden");
   updateCoverPreview();
   openOverlay("addOverlay");
 }
@@ -1306,7 +984,7 @@ $("comicForm").addEventListener("submit", function(e){
   e.preventDefault();
   var data = {
     series: $("fSeries").value.trim(), issue: $("fIssue").value.trim(), variant: $("fVariant").value.trim(),
-    year: $("fYear").value.trim(), publisher: $("fPublisher").value.trim(), story: $("fStory").value.trim(), event: $("fEvent").value.trim(),
+    year: $("fYear").value.trim(), publisher: $("fPublisher").value.trim(), story: $("fStory").value.trim(),
     condition: $("fCondition").value, box: $("fBox").value.trim(), price: $("fPrice").value.trim(), value: $("fValue").value.trim(),
     barcode: $("fBarcode").value.trim(), notes: $("fNotes").value.trim(), cover: $("fCoverUrl").value.trim(), volumeId: $("fVolumeId").value.trim()
   };
@@ -1322,27 +1000,7 @@ $("comicForm").addEventListener("submit", function(e){
     data.id = uid(); data.addedAt = Date.now(); comics.push(data); toast(data.series + " #" + data.issue + " added.");
   }
   save("iz_comics", comics); closeOverlay("addOverlay"); renderAll();
-  if (!editingId) autoPriceNewComic(data);
 });
-/* In-app pick lists for the Series and Event fields. A native datalist
-   only suggests while typing and often never opens inside the sheet on
-   Android, so the \u25bc button opens a real tappable list instead,
-   filled from the names openAdd collected from the collection. */
-function setupPicker(btnId, listId, inputId, getNames){
-  var btn = $(btnId), list = $(listId), input = $(inputId);
-  if (!btn || !list || !input) return;
-  btn.addEventListener("click", function(){
-    if (!list.classList.contains("hidden")){ list.classList.add("hidden"); return; }
-    var names = getNames();
-    if (!names.length){ toast("Nothing to pick from yet \u2014 type it in."); return; }
-    list.innerHTML = names.map(function(n){ return '<button class="pick-item" type="button">' + esc(n) + "</button>"; }).join("");
-    list.querySelectorAll(".pick-item").forEach(function(b){ b.addEventListener("click", function(){ input.value = b.textContent; list.classList.add("hidden"); input.dispatchEvent(new Event("input", { bubbles: true })); }); });
-    list.classList.remove("hidden");
-  });
-  document.addEventListener("click", function(e){ if (!list.classList.contains("hidden") && e.target !== btn && e.target !== input && !list.contains(e.target)) list.classList.add("hidden"); });
-}
-setupPicker("seriesPickBtn", "seriesPickList", "fSeries", function(){ return pickSeriesNames; });
-setupPicker("eventPickBtn", "eventPickList", "fEvent", function(){ return pickEventNames; });
 $("dupAnywayBtn").addEventListener("click", function(){ $("comicForm").requestSubmit(); });
 $("dupCancelBtn").addEventListener("click", function(){ pendingDup = false; $("dupWarn").classList.remove("show"); });
 
@@ -2271,16 +1929,11 @@ function enterAddonStep(){
     status.textContent = "Main barcode captured — now center the small 5-digit add-on code next to it";
     status.className = "status-msg ok";
   }
-  if (batchMode){
-    if (batchGraceTimer) clearTimeout(batchGraceTimer);
-    batchGraceTimer = setTimeout(function(){ batchGraceTimer = null; if (scanRunning && scanPhase === "addon" && scanMain && !scanAddon){ captureBatchItem(scanMain, ""); resetScanSessionForNext(); } }, 4500);
-  }
 }
 function stopScan(){
   scanRunning = false;
   if (scanTimer){ clearInterval(scanTimer); scanTimer = null; }
   if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
-  if (batchGraceTimer){ clearTimeout(batchGraceTimer); batchGraceTimer = null; }
   if (scanQuaggaStarted){ quaggaStop(); scanQuaggaStarted = false; }
   if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
   scanEngine = null;
@@ -2293,7 +1946,6 @@ function stopScan(){
 }
 function finishScan(){
   var main = scanMain, addon = scanAddon;
-  if (batchMode && main){ captureBatchItem(main, addon); resetScanSessionForNext(); return; }
   stopScan();
   if (main){
     var status = $("scanStatus");
@@ -2308,7 +1960,6 @@ function finishScan(){
   }
 }
 $("scanStopBtn").addEventListener("click", function(){
-  if (scanMain && batchMode){ captureBatchItem(scanMain, scanAddon); stopScan(); return; }
   if (scanMain) finishScan();
   else { stopScan(); $("scanStatus").textContent = ""; $("scanStatus").className = "status-msg"; }
 });
@@ -2322,7 +1973,6 @@ if (skipBtn) skipBtn.addEventListener("click", function(){ finishScan(); });
    detections of the same code are ignored once a step has its value). */
 function processScanCode(fmtRaw, rawValue){
   if (!scanRunning) return;
-  if (batchMode && batchCooldownUntil && Date.now() < batchCooldownUntil) return;
   var fmt = String(fmtRaw || "").toLowerCase().replace(/-/g, "_");
   var d = String(rawValue || "").replace(/\D/g, "");
   if (!d) return;
@@ -2483,211 +2133,6 @@ $("scanStartBtn").addEventListener("click", function(){
     else startBuiltinScan();
   });
 });
-/* ---------- batch scanning ----------
-   Batch mode turns the single-comic scan session into a stack scanner:
-   the camera stays open, each completed main+add-on pair (or a main
-   whose add-on never shows within the grace window) is captured into a
-   batch list instead of filling the form, and one tap then looks up and
-   adds the whole batch. Captures are deduped by full barcode — against
-   the batch itself and, by barcode, against the collection — and a
-   short cooldown after each capture stops the same comic still sitting
-   in front of the camera from being re-read. Processing walks the
-   batch one item at a time with Metron pacing on (batchPacingOn), the
-   same discipline as "Add all" purchases: catalog first, then a cover
-   already in the collection, then Metron. Ambiguous barcodes (several
-   comics, no clear winner) and catalog misses are NOT auto-added —
-   they stay in the list with a note to open them singly. */
-var batchMode = false, batchItems = [], batchProcessing = false;
-var batchGraceTimer = null, batchCooldownUntil = 0;
-function setBatchStatus(msg, cls){ var s = $("batchStatus"); if (s){ s.textContent = msg || ""; s.className = "status-msg " + (cls || ""); } }
-function renderBatch(){
-  var panel = $("batchPanel"); if (!panel) return;
-  panel.classList.toggle("hidden", !batchMode && !batchItems.length);
-  $("batchCount").textContent = batchItems.length;
-  $("batchList").innerHTML = batchItems.map(function(it){
-    var cls = it.status === "added" ? "" : (it.status === "error" || it.status === "notfound" || it.status === "ambiguous") ? " err" : "";
-    return '<div class="batch-row' + (!it.addon && it.status === "queued" ? " needs-addon" : "") + '"><span class="b-code">' + esc(it.barcode) + '</span><span class="b-status' + cls + '">' + esc(it.note || "") + "</span></div>";
-  }).join("");
-  var queued = batchItems.filter(function(it){ return it.status === "queued"; }).length;
-  var btn = $("batchAddBtn");
-  btn.disabled = batchProcessing || !queued;
-  btn.style.opacity = (batchProcessing || !queued) ? ".55" : "1";
-  btn.textContent = queued ? "Add batch to collection (" + queued + ")" : "Add batch to collection";
-}
-function setBatchMode(on){
-  batchMode = !!on;
-  var t = $("batchToggleBtn");
-  if (t){ t.textContent = "Batch scan: " + (batchMode ? "On" : "Off"); t.setAttribute("aria-pressed", batchMode ? "true" : "false"); }
-  var hint = $("batchHint"); if (hint) hint.classList.toggle("hidden", !batchMode);
-  if (!batchMode && batchGraceTimer){ clearTimeout(batchGraceTimer); batchGraceTimer = null; }
-  renderBatch();
-}
-$("batchToggleBtn").addEventListener("click", function(){
-  setBatchMode(!batchMode);
-  toast(batchMode ? "Batch scan on — the camera stays open between comics." : "Batch scan off.");
-});
-/* ---------- add-on prompt (batch backup) ----------
-   When a batch capture lands main-only — the add-on never read within
-   the grace window, or the user skipped the add-on step — the scan
-   still counts, but a prompt card appears under the scanner asking for
-   the 5 digits by hand. It is deliberately NOT a blocking popup: the
-   camera keeps running, the next comic can be scanned, and the prompt
-   stays aimed at the item that needs digits until it is filled,
-   skipped, or replaced by a newer main-only capture. */
-var addonPromptItem = null;
-function showAddonPrompt(it){
-  addonPromptItem = it;
-  var p = $("addonPrompt"); if (!p) return;
-  $("addonPromptCode").textContent = it.main;
-  $("addonPromptInput").value = "";
-  $("addonPromptStatus").textContent = "";
-  p.classList.remove("hidden");
-}
-function hideAddonPrompt(){
-  addonPromptItem = null;
-  var p = $("addonPrompt"); if (p) p.classList.add("hidden");
-}
-$("addonPromptAddBtn").addEventListener("click", function(){
-  var it = addonPromptItem; if (!it) return;
-  var d = String($("addonPromptInput").value || "").replace(/\D/g, "");
-  if (d.length !== 5){ $("addonPromptStatus").textContent = "That's " + (d.length || "no") + (d.length === 1 ? " digit" : " digits") + " — the add-on is exactly 5 digits. They're printed in the small barcode right beside the main one."; return; }
-  var code = it.main + d;
-  var clash = batchItems.some(function(x){ return x !== it && x.barcode === code; });
-  if (clash){
-    batchItems = batchItems.filter(function(x){ return x !== it; });
-    hideAddonPrompt(); renderBatch();
-    toast("That comic is already in this batch — the duplicate scan was removed.");
-    return;
-  }
-  it.addon = d; it.barcode = code;
-  var owned = comics.some(function(c){ return String(c.barcode || "").replace(/\D/g, "") === code; });
-  if (owned){ it.status = "owned"; it.note = "Already in your collection — will be skipped"; }
-  else { it.status = "queued"; it.note = "Waiting to add — add-on typed in by hand"; }
-  hideAddonPrompt(); renderBatch();
-  toast("Add-on saved — " + code + " is complete.");
-});
-$("addonPromptSkipBtn").addEventListener("click", function(){
-  var it = addonPromptItem; if (!it) return;
-  if (it.status === "queued") it.note = "No add-on — will be looked up by main barcode only";
-  hideAddonPrompt(); renderBatch();
-});
-function captureBatchItem(main, addon){
-  var parts = splitBarcode(main);
-  var m = parts.main || String(main || "").replace(/\D/g, "");
-  if (!m) return false;
-  var a = String(addon || "").replace(/\D/g, "").slice(0, 5) || parts.addon || "";
-  var code = a ? m + a : m;
-  batchCooldownUntil = Date.now() + 1500;
-  if (batchItems.some(function(it){ return it.barcode === code; })){
-    var st0 = $("scanStatus"); if (st0){ st0.textContent = code + " is already in this batch — point at the next comic\u2026"; st0.className = "status-msg ok"; }
-    renderBatch();
-    return false;
-  }
-  var owned = comics.some(function(c){ return String(c.barcode || "").replace(/\D/g, "") === code; });
-  batchItems.push({ main: m, addon: a, barcode: code, status: owned ? "owned" : "queued", note: owned ? "Already in your collection — will be skipped" : (!a ? "No add-on read — type the 5 digits in the prompt below the scanner, or it will be looked up by main barcode only" : "Waiting to add") });
-  var pushed = batchItems[batchItems.length - 1];
-  if (!a && !owned) showAddonPrompt(pushed);
-  if (navigator.vibrate){ try{ navigator.vibrate(50); }catch(e){} }
-  var st = $("scanStatus"); if (st){ st.textContent = "Captured " + code + (owned ? " (already owned)" : "") + " — " + batchItems.length + (batchItems.length === 1 ? " comic" : " comics") + " in batch. Point at the next comic\u2026"; st.className = "status-msg ok"; }
-  renderBatch();
-  return true;
-}
-function resetScanSessionForNext(){
-  scanMain = ""; scanAddon = ""; scanPhase = "main";
-  if (scanGraceTimer){ clearTimeout(scanGraceTimer); scanGraceTimer = null; }
-  if (batchGraceTimer){ clearTimeout(batchGraceTimer); batchGraceTimer = null; }
-  var wrap = $("scanWrap"); if (wrap) wrap.classList.remove("addon-mode");
-  var step = $("scanAddonStep"); if (step) step.classList.add("hidden");
-  var label = $("scanGuideLabel"); if (label) label.textContent = "Center the main barcode in the box";
-}
-function batchCoverFor(c, barcode){
-  var variants = c.coverUrl ? coverUrlVariants(c.coverUrl) : [];
-  var chain = Promise.resolve("");
-  variants.forEach(function(u){ chain = chain.then(function(good){ if (good) return good; return loadImageOk(u).then(function(ok){ return ok ? u : ""; }); }); });
-  return chain.then(function(good){
-    if (good) return { url: good };
-    var series = c.seriesTitle || "", issue = c.number ? String(c.number) : "";
-    var cached = cachedCoverFor(series, issue);
-    var step = cached ? loadImageOk(cached).then(function(ok){ return ok ? cached : ""; }) : Promise.resolve("");
-    return step.then(function(cu){
-      if (cu) return { url: cu };
-      return metronCoverViaSearch(series, issue, parseInt(c.seriesStartYear, 10) || null, barcode).then(function(found){
-        if (found && found.rateLimited) return { url: "", rateLimited: true };
-        if (found && found.url) return { url: found.url, volumeId: found.volumeId || "", story: found.story || "" };
-        return { url: "" };
-      });
-    });
-  });
-}
-function processBatchItem(it){
-  it.status = "adding"; it.note = "Looking up\u2026"; renderBatch();
-  var url = "https://api.collection.id/v1/catalog/barcode?code=" + encodeURIComponent(it.main) + (it.addon ? "&addon=" + encodeURIComponent(it.addon) : "");
-  return fetchWithTimeout(url, { headers: { "Accept": "application/json" } }, 10000).then(function(r){
-    return r.json().catch(function(){ return null; }).then(function(j){ return { ok: r.ok, status: r.status, body: j }; });
-  }).then(function(res){
-    if (!res.ok){ it.status = "error"; it.note = "The catalog didn't answer (HTTP " + res.status + ") — left in the batch to retry"; return "failed"; }
-    var cands = (res.body && res.body.candidates) || [];
-    if (!cands.length){ it.status = "notfound"; it.note = "Not in the barcode catalog — open it singly to enter it by hand"; return "notfound"; }
-    if (!(cands.length === 1 || (cands[0].score || 0) >= 0.9)){ it.status = "ambiguous"; it.note = "Several comics share this barcode — open it singly and tap yours"; return "ambiguous"; }
-    var c = cands[0];
-    var p = parseBarcode(it.main, it.addon);
-    var issue = c.number ? String(c.number) : (p.issue || "");
-    if (!c.seriesTitle || !issue){ it.status = "notfound"; it.note = "The catalog hit had no series or issue — open it singly to finish by hand"; return "notfound"; }
-    var vparts = [];
-    if (c.editionName) vparts.push(c.editionName);
-    if (p.printing && p.printing !== "1") vparts.push(p.printing === "2" ? "2nd printing" : p.printing === "3" ? "3rd printing" : p.printing + "th printing");
-    var variant = vparts.join(" \u00b7 ");
-    var dup = comics.filter(function(x){ return normName(x.series) === normName(c.seriesTitle) && String(x.issue).toLowerCase() === issue.toLowerCase() && normName(x.variant) === normName(variant); })[0];
-    if (dup){ it.status = "duplicate"; it.note = "Already in your collection as " + c.seriesTitle + " #" + issue; return "duplicate"; }
-    return batchCoverFor(c, it.barcode).then(function(cov){
-      comics.push({
-        id: uid(), addedAt: Date.now(),
-        series: c.seriesTitle, issue: issue, variant: variant,
-        year: c.seriesStartYear ? String(c.seriesStartYear) : (c.coverDate || "").slice(0, 4),
-        publisher: c.publisher || p.publisher || "", story: cov.story || c.issueTitle || "",
-        condition: "", price: "", value: "", box: "", barcode: it.barcode,
-        notes: "Added by batch scan.", cover: cov.url || "", volumeId: cov.volumeId || ""
-      });
-      save("iz_comics", comics);
-      it.status = "added";
-      it.note = c.seriesTitle + " #" + issue + (cov.url ? " — added with cover" : " — added without a cover; Fetch missing covers can try later") + (cov.rateLimited ? " (Metron was rate-limiting covers)" : "");
-      return "added";
-    });
-  }).catch(function(){ it.status = "error"; it.note = "Couldn't reach the barcode catalog — left in the batch to retry"; return "failed"; });
-}
-function processBatch(){
-  if (batchProcessing) return;
-  var queue = batchItems.filter(function(it){ return it.status === "queued"; });
-  if (!queue.length){ setBatchStatus("Nothing new to add — the batch is empty, or everything in it is already owned or added."); return; }
-  batchProcessing = true; batchPacingOn = true; renderBatch();
-  setBatchStatus("Adding " + queue.length + (queue.length === 1 ? " comic" : " comics") + ", one at a time\u2026");
-  var counts = { added: 0, duplicate: 0, notfound: 0, ambiguous: 0, failed: 0 };
-  var chain = Promise.resolve();
-  queue.forEach(function(it){ chain = chain.then(function(){ return processBatchItem(it).then(function(res){ counts[res === "added" ? "added" : res]++; renderBatch(); }); }); });
-  chain.then(function(){
-    batchProcessing = false; batchPacingOn = false;
-    save("iz_comics", comics); renderAll(); renderBatch();
-    var parts = [];
-    if (counts.added) parts.push("added " + counts.added);
-    if (counts.duplicate) parts.push(counts.duplicate + " already owned");
-    if (counts.notfound) parts.push(counts.notfound + " not in the catalog");
-    if (counts.ambiguous) parts.push(counts.ambiguous + " needs a pick");
-    if (counts.failed) parts.push(counts.failed + " failed — still in the batch to retry");
-    setBatchStatus("Batch done — " + (parts.length ? parts.join(", ") : "nothing changed") + ".");
-    if (counts.added) toast("Batch scan added " + counts.added + (counts.added === 1 ? " comic." : " comics."));
-    if (counts.added) priceUnpricedBatch();
-  });
-}
-$("batchAddBtn").addEventListener("click", processBatch);
-$("batchClearBtn").addEventListener("click", function(){
-  if (batchProcessing) return;
-  batchItems = batchItems.filter(function(it){ return it.status === "adding"; });
-  if (addonPromptItem && batchItems.indexOf(addonPromptItem) === -1) hideAddonPrompt();
-  setBatchStatus("");
-  renderBatch();
-});
-window._izBatch = { items: function(){ return batchItems; }, capture: captureBatchItem, process: processBatch, setMode: setBatchMode, mode: function(){ return batchMode; } };
-
 /* Show the format diagnostics as soon as the page loads, not only mid-scan. */
 scanRenderFormatsNote();
 if ("BarcodeDetector" in window) scanResolveFormats();
@@ -2798,6 +2243,8 @@ function exportCSV(){
   var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "issue-zero-collection.csv"; document.body.appendChild(a); a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
   toast("Exported " + comics.length + " comics to CSV.");
+  try{ localStorage.setItem("iz_last_export", String(Date.now())); }catch(e){}
+  updateBackupBanner();
 }
 function parseCSV(text){
   var rows = [], row = [], cell = "", inQ = false;
@@ -2839,6 +2286,25 @@ $("exportBtn").addEventListener("click", exportCSV);
 $("settingsExportBtn").addEventListener("click", exportCSV);
 $("importBtn").addEventListener("click", function(){ $("importFile").click(); });
 $("importFile").addEventListener("change", function(){ if ($("importFile").files[0]) importCSV($("importFile").files[0]); $("importFile").value = ""; });
+
+/* ---------- backup nudge ----------
+   iz_last_export records the last CSV export. When the collection is
+   non-empty and no export was ever recorded — or the last one is more
+   than 14 days old — a slim banner tops the Collection view. Dismissing
+   it hides it for this visit only. */
+var backupBannerDismissed = false;
+function updateBackupBanner(){
+  var el = $("backupBanner"); if (!el) return;
+  var show = false;
+  if (!backupBannerDismissed && comics.length){
+    var last = 0;
+    try{ last = parseInt(localStorage.getItem("iz_last_export") || "0", 10) || 0; }catch(e){}
+    if (!last || Date.now() - last > 14 * 24 * 60 * 60 * 1000) show = true;
+  }
+  el.classList.toggle("hidden", !show);
+}
+$("backupExportBtn").addEventListener("click", exportCSV);
+$("backupDismissBtn").addEventListener("click", function(){ backupBannerDismissed = true; updateBackupBanner(); });
 
 /* ---------- MyComicShop lists ----------
    Nothing about MyComicShop ships in the app. Primary path is a file
@@ -3061,7 +2527,6 @@ function mcsAddAllPurchases(btn){
     var st = $("mcsAddAllStatus");
     if (st){ st.textContent = summary; st.className = "status-msg " + (rateStopped || failed ? "err" : "ok"); }
     toast(summary);
-    if (added) priceUnpricedBatch();
   };
   step(0);
 }
@@ -3122,7 +2587,6 @@ $("settingsBtn").addEventListener("click", function(){
   $("metronPassInput").value = metronPass;
   var ri = $("cvRelayInput"); if (ri) ri.value = relayUrl;
   var mf = $("mcsFeedInput"); if (mf) mf.value = mcsFeedUrl;
-  renderMcsValuesStatus();
   var ms = $("mcsStatus"); if (ms){ ms.textContent = mcsFeedSaved() ? (mcsFeed ? "Feed saved on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : "Feed address saved — tap Load now to fetch your lists.") : (mcsFeed ? "Lists stored on this device — " + mcsList("wantlist").length + " want-list items and " + mcsList("purchases").length + " purchases loaded." : ""); ms.className = "status-msg ok"; }
   $("metronStatus").textContent = hasMetronCreds() ? "A Metron login is saved on this device." + (usingRelay() ? " Relay is on — lookups go through your relay." : " No relay set — Metron can't be reached from a web page without one; add your relay above.") : "No Metron login saved yet — manual entry and the barcode catalog work fully either way."; $("metronStatus").className = "status-msg ok";
   openOverlay("settingsOverlay");
@@ -3144,6 +2608,7 @@ function persistMetronFromInputs(){
 $("metronSaveBtn").addEventListener("click", function(){
   persistMetronFromInputs();
   persistRelayFromInput();
+  scheduleSafetySnapshot();
   $("metronStatus").textContent = hasMetronCreds() ? "Metron login saved on this device." + (usingRelay() ? " Relay saved too — lookups now go through your relay." : " Add your relay address so lookups can reach Metron.") : "Metron login cleared." + (usingRelay() ? " Relay saved." : ""); $("metronStatus").className = "status-msg ok";
   toast(hasMetronCreds() ? "Metron login saved." : "Metron login cleared.");
 });
@@ -3187,257 +2652,6 @@ $("mcsSaveBtn").addEventListener("click", function(){
   toast(mcsFeedSaved() ? "MyComicShop feed address saved." : "MyComicShop feed address cleared.");
 });
 $("mcsLoadBtn").addEventListener("click", mcsLoadWithStatus);
-/* ---------- MyComicShop values ----------
-   A values file (generated outside the app from MyComicShop's public
-   price pages, since the app can't read their site directly) holds,
-   per series + issue/variant, the prices MyComicShop asks at each
-   grade, plus the cover price. Importing stores it on this device
-   only (iz_mcs_values). "Apply values" then prices each comic: the
-   comic's variant code picks the listing, its condition picks the
-   grade row (nearest listed grade; CGC/CBCS conditions only use
-   slabbed listings and raw conditions never do), and a comic with no
-   condition gets the median raw price as a typical-copy estimate.
-   Values the owner typed stay untouched unless they tick the replace
-   box; values set from an older values file always refresh. */
-function gradePoints(label){
-  var s = String(label || "").trim().toLowerCase();
-  if (!s) return null;
-  var m = s.match(/(\d+(?:\.\d+)?)/);
-  if (m) return parseFloat(m[1]);
-  if (s.indexOf("near mint") !== -1 || s === "nm") return 9.4;
-  if (s.indexOf("very fine") !== -1 || s === "vf") return 8.0;
-  if (s.indexOf("fine") !== -1 || s === "fn") return 6.0;
-  if (s.indexOf("very good") !== -1 || s === "vg") return 4.0;
-  if (s.indexOf("good") !== -1 || s === "gd") return 2.0;
-  if (s.indexOf("fair") !== -1 || s === "fr") return 1.0;
-  if (s.indexOf("poor") !== -1 || s === "pr") return 0.5;
-  return null;
-}
-function mcsIssueCodeCandidates(issue){
-  var raw = String(issue || "").toUpperCase().replace(/\s+/g, "");
-  var out = [];
-  function push(v){ if (v && out.indexOf(v) === -1) out.push(v); }
-  push(raw);
-  push(raw.replace(/\.[A-Z0-9]+$/, ""));
-  push(raw.replace(/\./g, ""));
-  var bm = raw.match(/^(\d+)([A-Z])/);
-  if (bm) push(bm[1] + bm[2]);
-  var bn = raw.match(/^(\d+)/);
-  if (bn) push(bn[1]);
-  return out;
-}
-var combinedRowsCache = null;
-function allValueRows(){
-  if (combinedRowsCache) return combinedRowsCache;
-  var rows = [];
-  Object.keys(mcsLive || {}).forEach(function(k){ var e = mcsLive[k]; if (e && Array.isArray(e.rows)) rows = rows.concat(e.rows); });
-  if (mcsValues && Array.isArray(mcsValues.prices)) rows = rows.concat(mcsValues.prices);
-  combinedRowsCache = rows;
-  return rows;
-}
-function mcsValueRowFor(c){
-  var allRows = allValueRows();
-  if (!allRows.length) return null;
-  var codes = mcsIssueCodeCandidates(c.issue);
-  var best = null;
-  allRows.forEach(function(r){
-    if (normName(r.series) !== normName(c.series)) return;
-    if (r.year && c.year && String(r.year) !== String(c.year)) return;
-    var rc = String(r.issue || "").toUpperCase().replace(/\s+/g, "");
-    var idx = codes.indexOf(rc);
-    if (idx === -1) return;
-    if (!best || idx < best.idx) best = { row: r, idx: idx };
-  });
-  return best ? best.row : null;
-}
-function mcsValueFor(c){
-  var row = mcsValueRowFor(c);
-  if (!row || !row.grades) return null;
-  var labels = Object.keys(row.grades).filter(function(g){ return isFinite(parseFloat(row.grades[g])); });
-  if (!labels.length){
-    if (row.cover && isFinite(parseFloat(row.cover))) return { price: parseFloat(row.cover), grade: "cover price" };
-    return null;
-  }
-  var slabWanted = /^(cgc|cbcs)/i.test(String(c.condition || ""));
-  var pool = labels.filter(function(g){ var slab = /^(cgc|cbcs)/i.test(g); return slabWanted ? slab : !slab; });
-  if (!pool.length) pool = labels;
-  var target = gradePoints(c.condition);
-  if (target === null){
-    var prices = pool.map(function(g){ return parseFloat(row.grades[g]); }).sort(function(a, b){ return a - b; });
-    var med = prices.length % 2 ? prices[(prices.length - 1) / 2] : (prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2;
-    return { price: med, grade: "typical copy" };
-  }
-  var bestG = null, bestD = null, bestP = null;
-  pool.forEach(function(g){
-    var p = gradePoints(g); if (p === null) return;
-    var d = Math.abs(p - target);
-    if (bestD === null || d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && p < bestP)){ bestG = g; bestD = d; bestP = p; }
-  });
-  if (bestG === null) return null;
-  return { price: parseFloat(row.grades[bestG]), grade: bestG };
-}
-function renderMcsValuesStatus(){
-  var st = $("mcsValuesStatus"); if (!st) return;
-  var row = $("mcsValuesApplyRow");
-  if (mcsValues && Array.isArray(mcsValues.prices) && mcsValues.prices.length){
-    st.textContent = "Values file loaded: " + mcsValues.prices.length + " priced issues" + (mcsValues.generated ? " from " + mcsDateLabel(mcsValues.generated) : "") + ". Apply them to fill in Est. value from MyComicShop's asking prices.";
-    st.className = "status-msg ok";
-    if (row) row.classList.remove("hidden");
-  } else {
-    st.textContent = "";
-    if (row) row.classList.add("hidden");
-  }
-}
-function importMcsValuesFile(file){
-  var st = $("mcsValuesStatus");
-  if (!file) return;
-  var reader = new FileReader();
-  reader.onload = function(){
-    var j = null;
-    try{ j = JSON.parse(String(reader.result || "")); }catch(e){ j = null; }
-    if (!j || typeof j !== "object" || !Array.isArray(j.prices) || !j.prices.length){
-      if (st){ st.textContent = "That file couldn't be read as a MyComicShop values file \u2014 nothing was imported."; st.className = "status-msg err"; }
-      toast("That file couldn't be read as a MyComicShop values file.");
-      return;
-    }
-    mcsValues = j;
-    save("iz_mcs_values", j);
-    combinedRowsCache = null;
-    renderMcsValuesStatus();
-    toast("MyComicShop values imported \u2014 " + j.prices.length + " priced issues. Tap \u201cApply values\u201d to price your collection.");
-  };
-  reader.onerror = function(){
-    if (st){ st.textContent = "That file couldn't be read as a MyComicShop values file \u2014 nothing was imported."; st.className = "status-msg err"; }
-    toast("That file couldn't be read as a MyComicShop values file.");
-  };
-  reader.readAsText(file);
-}
-function applyValuesCore(overwrite){
-  var applied = 0, kept = 0, unlisted = 0, total = 0;
-  comics.forEach(function(c){
-    var hit = mcsValueFor(c);
-    if (!hit){ unlisted++; return; }
-    if (c.value && !overwrite && c.valueSrc !== "mcs"){ kept++; return; }
-    c.value = hit.price.toFixed(2);
-    c.valueSrc = "mcs";
-    c.valueGrade = hit.grade;
-    applied++; total += hit.price;
-  });
-  if (applied) save("iz_comics", comics);
-  return { applied: applied, kept: kept, unlisted: unlisted, total: total };
-}
-function applyMcsValues(){
-  var st = $("mcsValuesApplyStatus");
-  if (!allValueRows().length){ toast("Import a MyComicShop values file first."); return; }
-  var ow = $("mcsValuesOverwrite");
-  var res = applyValuesCore(!!(ow && ow.checked));
-  renderAll();
-  var msg = "Priced " + res.applied + (res.applied === 1 ? " comic" : " comics") + " from MyComicShop prices (" + money(res.total.toFixed(2)) + " total)"
-    + (res.kept ? "; " + res.kept + (res.kept === 1 ? " comic kept" : " comics kept") + " the value you entered" : "")
-    + (res.unlisted ? "; " + res.unlisted + (res.unlisted === 1 ? " comic isn't" : " comics aren't") + " in the values file" : "") + ".";
-  if (st){ st.textContent = msg; st.className = "status-msg ok"; }
-  toast(msg);
-}
-/* ---------- MyComicShop live prices (through the relay) ----------
-   The relay's /mcs-prices route reads MyComicShop server-side (the
-   app can't read their site directly) and returns every issue of a
-   series with its grade prices. Results are cached on this device
-   for a week (iz_mcs_live) and merged ahead of the imported values
-   file, so a fetched series prices instantly from then on. New
-   comics are priced automatically when they're added; batch adds
-   price what they can and fetch a few uncovered series; the Settings
-   button re-checks every series in the collection live. A relay
-   still running the v2 code answers with plain text instead of
-   JSON, which is how the app knows to ask for the v3 code. */
-var MCS_LIVE_MAX_AGE = 7 * 24 * 3600 * 1000;
-function liveCacheKey(series, year){ return normName(series) + "|" + (year || ""); }
-function fetchLiveSeries(series, year, force){
-  var key = liveCacheKey(series, year);
-  var hit = mcsLive[key];
-  if (!force && hit && (Date.now() - (hit.at || 0)) < MCS_LIVE_MAX_AGE && Array.isArray(hit.rows)) return Promise.resolve(hit.rows);
-  if (!usingRelay()){ var nr = new Error("no relay"); nr.noRelay = true; return Promise.reject(nr); }
-  var u = relayBase() + "/mcs-prices?series=" + encodeURIComponent(series) + (year ? "&year=" + encodeURIComponent(year) : "");
-  return fetchWithTimeout(u, { headers: { "Accept": "application/json" } }, 30000).then(function(r){ return r.text(); }).then(function(t){
-    var j = null;
-    try{ j = JSON.parse(t); }catch(e){ j = null; }
-    if (!j || typeof j !== "object"){ var oe = new Error("old relay"); oe.oldRelay = true; throw oe; }
-    if (!j.ok || !j.issues || typeof j.issues !== "object"){ var ee = new Error(j.error || ("MyComicShop didn't return prices for " + series)); ee.mcsFail = true; throw ee; }
-    var rows = Object.keys(j.issues).map(function(code){ var it = j.issues[code] || {}; var row = { series: series, year: year || null, issue: code, grades: it.grades || {} }; if (it.cover != null) row.cover = it.cover; return row; });
-    mcsLive[key] = { at: Date.now(), rows: rows };
-    save("iz_mcs_live", mcsLive);
-    combinedRowsCache = null;
-    return rows;
-  });
-}
-function setComicValue(c, hit){
-  c.value = hit.price.toFixed(2);
-  c.valueSrc = "mcs";
-  c.valueGrade = hit.grade;
-  save("iz_comics", comics);
-  renderAll();
-}
-function autoPriceNewComic(c){
-  if (!c || c.value) return;
-  var hit = mcsValueFor(c);
-  if (hit){ setComicValue(c, hit); toast("Priced from MyComicShop: " + money(hit.price) + " (" + hit.grade + ") \u2014 " + c.series + " #" + c.issue + "."); return; }
-  if (!usingRelay()) return;
-  fetchLiveSeries(c.series, c.year, false).then(function(){
-    var h2 = mcsValueFor(c);
-    if (h2){ setComicValue(c, h2); toast("Priced live from MyComicShop: " + money(h2.price) + " (" + h2.grade + ") \u2014 " + c.series + " #" + c.issue + "."); }
-  }).catch(function(){});
-}
-function priceUnpricedBatch(){
-  var changed = 0;
-  comics.forEach(function(c){ if (!c.value){ var h = mcsValueFor(c); if (h){ c.value = h.price.toFixed(2); c.valueSrc = "mcs"; c.valueGrade = h.grade; changed++; } } });
-  if (changed){ save("iz_comics", comics); renderAll(); toast("Priced " + changed + (changed === 1 ? " comic" : " comics") + " from MyComicShop prices."); }
-  if (!usingRelay()) return;
-  var seen = {}, seriesList = [];
-  comics.forEach(function(c){ if (!c.value){ var k = liveCacheKey(c.series, c.year); if (!seen[k]){ seen[k] = 1; seriesList.push(c); } } });
-  seriesList = seriesList.slice(0, 6);
-  if (!seriesList.length) return;
-  var chain = Promise.resolve();
-  seriesList.forEach(function(c){ chain = chain.then(function(){ return fetchLiveSeries(c.series, c.year, false).catch(function(){ return null; }); }); });
-  chain.then(function(){
-    var n = 0;
-    comics.forEach(function(c){ if (!c.value){ var h = mcsValueFor(c); if (h){ c.value = h.price.toFixed(2); c.valueSrc = "mcs"; c.valueGrade = h.grade; n++; } } });
-    if (n){ save("iz_comics", comics); renderAll(); toast("Priced " + n + " more from live MyComicShop prices."); }
-  });
-}
-function mcsLiveReprice(){
-  var st = $("mcsLiveStatus");
-  var setSt = function(msg, err){ if (st){ st.textContent = msg; st.className = "status-msg " + (err ? "err" : "ok"); } };
-  if (!usingRelay()){ setSt("Add your relay address above first \u2014 live prices come through your relay.", true); return; }
-  var seen = {}, list = [];
-  comics.forEach(function(c){ var k = liveCacheKey(c.series, c.year); if (!seen[k]){ seen[k] = 1; list.push({ series: c.series, year: c.year }); } });
-  if (!list.length){ setSt("Your collection is empty \u2014 nothing to price yet.", true); return; }
-  var btn = $("mcsLiveBtn"); if (btn) btn.disabled = true;
-  setSt("Checking live MyComicShop prices for " + list.length + (list.length === 1 ? " series\u2026" : " series\u2026"), false);
-  var done = 0, failed = 0, oldRelay = false;
-  var chain = Promise.resolve();
-  list.forEach(function(s){
-    chain = chain.then(function(){
-      return fetchLiveSeries(s.series, s.year, true).then(function(){ done++; }, function(e){ failed++; if (e && e.oldRelay) oldRelay = true; });
-    }).then(function(){ return new Promise(function(res){ setTimeout(res, 800); }); });
-  });
-  chain.then(function(){
-    if (btn) btn.disabled = false;
-    if (oldRelay){ setSt("Your relay is still running the old code \u2014 it can't fetch prices yet. Copy the Worker code in the relay section below (v3) into your Cloudflare Worker and tap Deploy, then try again.", true); return; }
-    var ow = $("mcsValuesOverwrite");
-    var res = applyValuesCore(!!(ow && ow.checked));
-    renderAll();
-    var msg = "Live prices checked for " + done + (done === 1 ? " series" : " series") + (failed ? " (" + failed + " couldn't be priced live)" : "") + " \u2014 priced " + res.applied + (res.applied === 1 ? " comic" : " comics") + " (" + money(res.total.toFixed(2)) + " total)" + (res.kept ? "; " + res.kept + " kept your entered values" : "") + (res.unlisted ? "; " + res.unlisted + " still unpriced" : "") + ".";
-    setSt(msg, false);
-    toast(msg);
-  });
-}
-var mcsLiveBtnEl = $("mcsLiveBtn");
-if (mcsLiveBtnEl) mcsLiveBtnEl.addEventListener("click", mcsLiveReprice);
-var mcsValuesBtnEl = $("mcsValuesImportBtn");
-if (mcsValuesBtnEl) mcsValuesBtnEl.addEventListener("click", function(){ var f = $("mcsValuesImportFile"); if (f) f.click(); });
-var mcsValuesFileEl = $("mcsValuesImportFile");
-if (mcsValuesFileEl) mcsValuesFileEl.addEventListener("change", function(){ if (mcsValuesFileEl.files && mcsValuesFileEl.files[0]) importMcsValuesFile(mcsValuesFileEl.files[0]); mcsValuesFileEl.value = ""; });
-var mcsValuesApplyBtnEl = $("mcsValuesApplyBtn");
-if (mcsValuesApplyBtnEl) mcsValuesApplyBtnEl.addEventListener("click", applyMcsValues);
 var mcsImportBtnEl = $("mcsImportBtn");
 if (mcsImportBtnEl) mcsImportBtnEl.addEventListener("click", function(){ var f = $("mcsImportFile"); if (f) f.click(); });
 var mcsImportFileEl = $("mcsImportFile");
@@ -3446,7 +2660,8 @@ var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
   if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, relay address, and MyComicShop feed stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
   comics = []; wishlist = []; metronUser = ""; metronPass = ""; relayUrl = ""; mcsFeedUrl = ""; mcsFeed = null;
-  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_mcs_values"); localStorage.removeItem("iz_mcs_live"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
+  try{ localStorage.removeItem("iz_comics"); localStorage.removeItem("iz_wishlist"); localStorage.removeItem("iz_cvkey"); localStorage.removeItem("iz_relay"); localStorage.removeItem("iz_metron_user"); localStorage.removeItem("iz_metron_pass"); localStorage.removeItem("iz_mcs_feed"); localStorage.removeItem("iz_mcs_cache"); localStorage.removeItem("iz_seen_version"); localStorage.removeItem("iz_onboarded"); }catch(e){}
+  clearSafetySnapshot();
   var ri2 = $("cvRelayInput"); if (ri2) ri2.value = ""; var uu = $("metronUserInput"); if (uu) uu.value = ""; var pp = $("metronPassInput"); if (pp) pp.value = ""; var mf2 = $("mcsFeedInput"); if (mf2) mf2.value = "";
   wipeArmed = false; $("wipeBtn").textContent = "Erase everything on this device"; $("wipeStatus").textContent = "";
   closeOverlay("settingsOverlay"); renderAll(); toast("Everything on this device was erased.");
@@ -3469,9 +2684,11 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-01.12";
+var APP_VERSION = "2026-12-04.1";
 var WHATS_NEW = [
-  "Relay code updated to v3.2: it now talks to MyComicShop the way a browser does (cookies and all), which should unstick live prices. If live prices still say a series was not found, ask Jarvis \u2014 he can deploy this one for you too."
+  "Your collection now protects itself: Issue Zero keeps an automatic safety copy of your comics, wishlist, Metron username, relay address and theme inside the app. If the browser ever wipes the app's main storage, your data restores itself the next time you open the app — no CSV needed.",
+  "The app now asks your browser to mark its storage as persistent, so it isn't cleared when the device runs low on space.",
+  "If it's been more than two weeks since your last CSV export, a slim reminder at the top of the Collection view offers a one-tap export."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
@@ -3479,6 +2696,10 @@ function showNotice(kind){
     $("noticeTitle").textContent = "Welcome to Issue Zero";
     $("noticeBody").innerHTML = "<p>One quick setup step first: open <strong>Settings</strong> and add your free Metron login and relay address — that's what powers series search and cover lookups. Manual entry and the barcode catalog work either way, and everything you save stays on this device.</p>";
     $("noticeSettingsBtn").classList.remove("hidden");
+  } else if (kind === "restored"){
+    $("noticeTitle").textContent = "Safety copy restored";
+    $("noticeBody").innerHTML = "<p>Your saved data was restored from the app's safety copy.</p><p>The app's main storage on this device came up empty, so your collection, wishlist, Metron username, relay and theme were put back from the automatic second copy Issue Zero keeps. Nothing was lost.</p>";
+    $("noticeSettingsBtn").classList.add("hidden");
   } else {
     $("noticeTitle").textContent = "Issue Zero was updated";
     $("noticeBody").innerHTML = "<p>Here's what's new in this version:</p><ul>" + WHATS_NEW.map(function(n){ return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>";
@@ -3492,7 +2713,7 @@ function dismissNotice(){
 }
 $("noticeDismissBtn").addEventListener("click", dismissNotice);
 $("noticeSettingsBtn").addEventListener("click", function(){ dismissNotice(); $("settingsBtn").click(); });
-(function initNotices(){
+function initNotices(){
   var verLabel = $("appVersionLabel"); if (verLabel) verLabel.textContent = APP_VERSION;
   var seen = "", onboarded = "", hasSavedData = false;
   try{
@@ -3502,11 +2723,58 @@ $("noticeSettingsBtn").addEventListener("click", function(){ dismissNotice(); $(
   }catch(e){}
   if (!seen && !onboarded && !hasSavedData){ showNotice("welcome"); return; }
   if (seen !== APP_VERSION) showNotice("update");
-})();
+}
 
-/* ---------- go ---------- */
-renderAll();
-if (mcsFeedSaved()){ fetchMcsFeed().catch(function(){ /* keep the cached feed on screen */ }); }
+/* ---------- go ----------
+   First render waits for the safety-copy check: when the localStorage
+   collection came up empty, the IndexedDB snapshot gets one chance to
+   put the data back before anything is drawn. When the collection is
+   present (the normal case) boot is immediate, exactly as before, and
+   the safety copy is refreshed from what's on screen. A slow or
+   unavailable IndexedDB never blocks the app — after a short wait it
+   boots without restoring. */
+var booted = false;
+function boot(restored){
+  if (booted) return;
+  booted = true;
+  if (restored){
+    var verLabel = $("appVersionLabel"); if (verLabel) verLabel.textContent = APP_VERSION;
+    showNotice("restored");
+  } else {
+    initNotices();
+  }
+  renderAll();
+  if (mcsFeedSaved()){ fetchMcsFeed().catch(function(){ /* keep the cached feed on screen */ }); }
+}
+function restoreFromSafety(snap){
+  comics = Array.isArray(snap.comics) ? snap.comics : [];
+  wishlist = Array.isArray(snap.wishlist) ? snap.wishlist : [];
+  save("iz_comics", comics);
+  save("iz_wishlist", wishlist);
+  metronUser = snap.metronUser || "";
+  try{ if (metronUser) localStorage.setItem("iz_metron_user", metronUser); }catch(e){}
+  relayUrl = normalizeRelay(snap.relay || "");
+  try{ if (relayUrl) localStorage.setItem("iz_relay", relayUrl); }catch(e){}
+  if (snap.theme){
+    try{ localStorage.setItem("iz_theme", snap.theme); }catch(e){}
+    applyTheme(snap.theme);
+  }
+}
+if (comics.length){
+  scheduleSafetySnapshot();
+  boot(false);
+} else {
+  var bootTimer = setTimeout(function(){ boot(false); }, 2500);
+  readSafetySnapshot().then(function(snap){
+    clearTimeout(bootTimer);
+    if (snap && Array.isArray(snap.comics) && snap.comics.length){
+      restoreFromSafety(snap);
+      boot(true);
+    } else {
+      boot(false);
+    }
+  });
+}
 })();
 </script>
 </body>
