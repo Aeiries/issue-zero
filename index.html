@@ -2233,6 +2233,51 @@ function fetchMissingCovers(){
   step();
 }
 
+/* Publisher lookup at the SERIES level: the series record itself carries
+   the publisher, so no issue has to match. The issue-level lookup used
+   for covers can miss a whole series whose representative issue's
+   number form Metron files differently (branded numbers like
+   "22.NOW"), even when the series is right there — the first version
+   of Fill in missing publishers did exactly that on 24 of 25 series.
+   Tries the stored name's variants in order and stops at the first
+   that yields a usable series. When several series share the name, the
+   one whose start year is closest to the hint wins; a stand-off
+   between different publishers is left unfilled rather than guessed. */
+function metronSeriesPublisher(name, yearHint){
+  var variants = metronSeriesNameVariants(name).slice(0, 6);
+  var chain = Promise.resolve(null);
+  variants.forEach(function(variant){
+    chain = chain.then(function(found){
+      if (found) return found;
+      return metronFetch("/api/series/", { name: variant, page_size: 25 }).then(function(results){
+        var cands = (results || []).filter(function(s){
+          return s && s.name && seriesNameMatches(s.name, name) && metronPublisherName(s, null);
+        }).map(function(s){
+          return { name: s.name, year: parseInt(s.year_began, 10), publisher: metronPublisherName(s, null) };
+        });
+        if (!cands.length) return null;
+        if (yearHint && cands.length > 1){
+          var exact = cands.filter(function(c){ return c.year === yearHint; });
+          if (exact.length) cands = exact;
+          else {
+            /* The stored year is an ISSUE year, which for a long-running
+               series can sit decades from the series' start year, so
+               distance only ranks the candidates — it never disqualifies
+               one. The publisher-agreement check below is the guard. */
+            var bestD = null;
+            cands.forEach(function(c){ if (!isNaN(c.year)){ var d = Math.abs(c.year - yearHint); if (bestD === null || d < bestD) bestD = d; } });
+            if (bestD !== null) cands = cands.filter(function(c){ return !isNaN(c.year) && Math.abs(c.year - yearHint) === bestD; });
+          }
+        }
+        var pubs = {};
+        cands.forEach(function(c){ pubs[c.publisher] = true; });
+        var keys = Object.keys(pubs);
+        return keys.length === 1 ? keys[0] : null;
+      });
+    });
+  });
+  return chain;
+}
 var fillPublishersRunning = false;
 function setFillPubStatus(msg){ var s = $("fillPubStatus"); if (s) s.textContent = msg; }
 /* Fill in missing publishers: comics added from a MyComicShop list are
@@ -2300,10 +2345,8 @@ function fillMissingPublishers(){
     if (doneGroups >= jobs.length){ finish(null); return; }
     var job = jobs[doneGroups];
     setFillPubStatus("Looking up publishers on Metron — series " + (doneGroups + 1) + " of " + jobs.length + ": " + job.name + "… Pacing lookups to stay under Metron's rate limit; keep the app open.");
-    var rep = job.items[0];
-    metronFindMatches(job.name, rep.issue, job.year).then(function(matches){
-      var m = metronPickMatch(matches, job.year);
-      var pub = (m && m.volume && m.volume.publisher && m.volume.publisher.name) || "";
+    metronSeriesPublisher(job.name, job.year).then(function(pub){
+      pub = pub || "";
       if (pub){ job.items.forEach(function(c){ if (!(c.publisher || "").trim()){ c.publisher = pub; filled++; } }); }
       else failedNames.push(job.name);
       doneGroups++;
@@ -2996,10 +3039,9 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-05.1";
+var APP_VERSION = "2026-12-05.2";
 var WHATS_NEW = [
-  "New in Settings: \u201cFill in missing publishers\u201d looks up the publisher on Metron for comics that don\u2019t have one \u2014 most comics added from a MyComicShop list \u2014 one series at a time, and fills it in for the whole series.",
-  "Comics added from a list now also borrow the publisher from another comic of the same series when they reuse its cover."
+  "\u201cFill in missing publishers\u201d now reads the publisher straight off the series record on Metron instead of going through an issue match \u2014 the first version filled All-New X-Men but missed series whose issue numbers Metron files differently. If it left yours unknown, tap it again in Settings."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
