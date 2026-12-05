@@ -581,10 +581,12 @@ export default {
     <p style="font-size:.92rem;color:var(--muted)">Your collection and wishlist are saved in this browser's storage on this device — no account, no server, nothing shared. Export a CSV regularly as a backup; clearing browser data erases the collection here.</p>
     <div class="sheet-actions">
       <button class="btn" type="button" id="settingsFetchCoversBtn">Fetch missing covers</button>
+      <button class="btn" type="button" id="fillPublishersBtn">Fill in missing publishers</button>
       <button class="btn" type="button" id="settingsExportBtn">↓ Export CSV</button>
       <button class="btn danger" type="button" id="wipeBtn">Erase everything on this device</button>
     </div>
     <p class="status-msg" id="settingsFetchStatus"></p>
+    <p class="status-msg" id="fillPubStatus"></p>
     <p class="status-msg" id="wipeStatus"></p>
     <p style="font-size:.82rem;color:var(--muted);margin-top:16px">Issue Zero · app version <span id="appVersionLabel"></span>. When a newer version arrives, a note at the top of the app says what changed.</p>
   </div>
@@ -2230,8 +2232,94 @@ function fetchMissingCovers(){
   }
   step();
 }
+
+var fillPublishersRunning = false;
+function setFillPubStatus(msg){ var s = $("fillPubStatus"); if (s) s.textContent = msg; }
+/* Fill in missing publishers: comics added from a MyComicShop list are
+   created without a publisher (the purchases data has none), so they
+   pile up as "Unknown publisher". First pass is free — borrow the
+   publisher from another comic of the same series that has one. What is
+   left is grouped by series and resolved with ONE Metron issue lookup
+   per series (paced like the other batch runs), and the publisher from
+   the matched volume is applied to every comic of that series. */
+function fillMissingPublishers(){
+  if (fillPublishersRunning) return;
+  var blank = comics.filter(function(c){ return !(c.publisher || "").trim(); });
+  if (!blank.length){ setFillPubStatus("Every comic already has a publisher — nothing to fill in."); return; }
+  var bySeries = {};
+  comics.forEach(function(c){ var p = (c.publisher || "").trim(); if (p){ var k = normName(c.series); if (!bySeries[k]) bySeries[k] = p; } });
+  var filledFree = 0;
+  blank.forEach(function(c){ var p = bySeries[normName(c.series)]; if (p){ c.publisher = p; filledFree++; } });
+  blank = comics.filter(function(c){ return !(c.publisher || "").trim(); });
+  if (!blank.length){ save("iz_comics", comics); renderAll(); setFillPubStatus("Done — filled in " + filledFree + " publisher" + (filledFree === 1 ? "" : "s") + " from other comics of the same series."); return; }
+  if (!hasMetronCreds() || !usingRelay()){
+    if (filledFree){ save("iz_comics", comics); renderAll(); }
+    setFillPubStatus("Add your Metron login and relay address above, then tap again — " + blank.length + " comic" + (blank.length === 1 ? "" : "s") + " still need" + (blank.length === 1 ? "s" : "") + " a publisher lookup." + (filledFree ? " Filled " + filledFree + " from same-series comics meanwhile." : ""));
+    return;
+  }
+  var groups = {}, order = [];
+  blank.forEach(function(c){
+    var k = normName(c.series);
+    if (!groups[k]){ groups[k] = { name: c.series, items: [] }; order.push(k); }
+    groups[k].items.push(c);
+  });
+  var jobs = [];
+  order.forEach(function(k){
+    var g = groups[k];
+    var ys = {}; g.items.forEach(function(c){ var y = parseInt(c.year, 10); if (!isNaN(y)) ys[y] = true; });
+    var ylist = Object.keys(ys).map(Number).sort(function(a, b){ return a - b; });
+    if (ylist.length && ylist[ylist.length - 1] - ylist[0] > 5){
+      var byYear = {};
+      g.items.forEach(function(c){ var y = parseInt(c.year, 10); var kk = isNaN(y) ? "none" : String(y); if (!byYear[kk]) byYear[kk] = { name: c.series, items: [], year: isNaN(y) ? null : y }; byYear[kk].items.push(c); });
+      Object.keys(byYear).forEach(function(kk){ jobs.push(byYear[kk]); });
+    } else {
+      var counts = {}; g.items.forEach(function(c){ var y = parseInt(c.year, 10); if (!isNaN(y)) counts[y] = (counts[y] || 0) + 1; });
+      var best = null, bestN = -1; Object.keys(counts).forEach(function(y){ if (counts[y] > bestN){ bestN = counts[y]; best = Number(y); } });
+      jobs.push({ name: g.name, items: g.items, year: best });
+    }
+  });
+  fillPublishersRunning = true;
+  batchPacingOn = true; batchLastMetronAt = 0;
+  var btn = $("fillPublishersBtn"); if (btn) btn.disabled = true;
+  var doneGroups = 0, filled = 0, failedNames = [];
+  function finish(stopMsg){
+    fillPublishersRunning = false; batchPacingOn = false;
+    if (btn) btn.disabled = false;
+    save("iz_comics", comics); renderAll();
+    var msg;
+    if (stopMsg) msg = stopMsg;
+    else {
+      msg = "Done — filled in publishers for " + filled + " comic" + (filled === 1 ? "" : "s") + ".";
+      if (filledFree) msg += " Plus " + filledFree + " filled from same-series comics.";
+      if (failedNames.length) msg += " No match on Metron for: " + failedNames.join(", ") + " — those still show as unknown; you can type the publisher in from any comic's Edit screen.";
+    }
+    setFillPubStatus(msg);
+    toast(filled || filledFree ? "Publishers filled in." : "No publishers could be filled in.");
+  }
+  function step(){
+    if (doneGroups >= jobs.length){ finish(null); return; }
+    var job = jobs[doneGroups];
+    setFillPubStatus("Looking up publishers on Metron — series " + (doneGroups + 1) + " of " + jobs.length + ": " + job.name + "… Pacing lookups to stay under Metron's rate limit; keep the app open.");
+    var rep = job.items[0];
+    metronFindMatches(job.name, rep.issue, job.year).then(function(matches){
+      var m = metronPickMatch(matches, job.year);
+      var pub = (m && m.volume && m.volume.publisher && m.volume.publisher.name) || "";
+      if (pub){ job.items.forEach(function(c){ if (!(c.publisher || "").trim()){ c.publisher = pub; filled++; } }); }
+      else failedNames.push(job.name);
+      doneGroups++;
+      save("iz_comics", comics);
+      step();
+    }).catch(function(err){
+      if (err && err.rateLimited){ finish("Stopped — Metron is rate-limiting right now. Filled " + filled + " comic" + (filled === 1 ? "" : "s") + " so far; wait a while and tap again to finish the rest."); return; }
+      if (err && (err.authFailed || err.noCreds || err.noRelay)){ finish("Stopped — " + (err.message || "the Metron lookup didn't go through") + ". Check the Metron login and relay address above, then tap again."); return; }
+      failedNames.push(job.name); doneGroups++; step();
+    });
+  }
+  step();
+}
 $("fetchCoversBtn").addEventListener("click", fetchMissingCovers);
 $("settingsFetchCoversBtn").addEventListener("click", function(){ closeOverlay("settingsOverlay"); fetchMissingCovers(); });
+$("fillPublishersBtn").addEventListener("click", fillMissingPublishers);
 $("stopFetchCoversBtn").addEventListener("click", function(){ fetchCoversStop = true; });
 
 /* ---------- wishlist ---------- */
@@ -2426,7 +2514,14 @@ function mcsAddOnePurchase(p, batch, batchCtx){
     return { status: "added", coverNote: coverNote };
   };
   var cached = cachedCoverFor(comic.series, comic.issue);
-  if (cached){ comic.cover = cached; return Promise.resolve(pushIt(" — cover reused from your collection")); }
+  if (cached){
+    comic.cover = cached;
+    if (!comic.publisher){
+      var sib = comics.filter(function(x){ return normName(x.series) === normName(comic.series) && (x.publisher || "").trim(); })[0];
+      if (sib) comic.publisher = sib.publisher;
+    }
+    return Promise.resolve(pushIt(" — cover reused from your collection"));
+  }
   if (hasMetronCreds() && usingRelay()){
     var yearHint = parseInt(comic.year, 10); if (isNaN(yearHint)) yearHint = null;
     /* Batch only: if an earlier purchase in this batch already resolved
@@ -2901,10 +2996,10 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-04.3";
+var APP_VERSION = "2026-12-05.1";
 var WHATS_NEW = [
-  "The MyComicShop values tools are in Settings: import a MyComicShop values file, then tap “Apply values to my collection” to fill in Est. value from MyComicShop's asking prices. Values you typed yourself are kept unless you tick “Replace values I entered myself.”",
-  "The “Check live prices & re-price collection” button has been removed: MyComicShop blocks server-side price checks, so it could only ever report failure. Pricing your collection from an imported values file works as before."
+  "New in Settings: \u201cFill in missing publishers\u201d looks up the publisher on Metron for comics that don\u2019t have one \u2014 most comics added from a MyComicShop list \u2014 one series at a time, and fills it in for the whole series.",
+  "Comics added from a list now also borrow the publisher from another comic of the same series when they reuse its cover."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
