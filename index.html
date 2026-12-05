@@ -1322,7 +1322,15 @@ function metronFindViaSeries(series, issue, yearHint, issueNumOk){
     chain = chain.then(function(found){
       if (found.length) return found;
       return metronFetch("/api/series/", { name: nm, page_size: 10 }).then(function(results){
-        return (results || []).filter(function(s){
+        return (results || []).map(function(s){
+          /* Metron's series LIST items have no "name" field — the name
+             rides in the "series" display string ("Batman (2016)").
+             Normalize it in so the matching below can see it; without
+             this every item was filtered out and this whole fallback
+             could never match anything. */
+          if (s && !s.name && s.series) s = Object.assign({}, s, { name: String(s.series).replace(/\s*\(\d{4}\)\s*$/, "").trim() });
+          return s;
+        }).filter(function(s){
           if (!s || !s.name || s.id == null) return false;
           if (!seriesNameMatches(s.name, series)) return false;
           if (yearHint && s.year_began){
@@ -2233,16 +2241,15 @@ function fetchMissingCovers(){
   step();
 }
 
-/* Publisher lookup at the SERIES level: the series record itself carries
-   the publisher, so no issue has to match. The issue-level lookup used
-   for covers can miss a whole series whose representative issue's
-   number form Metron files differently (branded numbers like
-   "22.NOW"), even when the series is right there — the first version
-   of Fill in missing publishers did exactly that on 24 of 25 series.
-   Tries the stored name's variants in order and stops at the first
-   that yields a usable series. When several series share the name, the
-   one whose start year is closest to the hint wins; a stand-off
-   between different publishers is left unfilled rather than guessed. */
+/* Publisher lookup at the SERIES level. Two facts about Metron's API
+   shape drive this (from its published OpenAPI schema): the series
+   LIST response has no name or publisher field at all — each item
+   carries a display string in "series" ("X-Men Blue (2017)") plus
+   year_began — and the publisher lives on the series DETAIL record.
+   So: search the list, pick the series by display name and start
+   year, then read the publisher off its detail record. (The first
+   version of this lookup read s.name/s.publisher off the list items,
+   matched nothing, and reported every series as unmatched.) */
 function metronSeriesPublisher(name, yearHint){
   var variants = metronSeriesNameVariants(name).slice(0, 6);
   var chain = Promise.resolve(null);
@@ -2250,11 +2257,12 @@ function metronSeriesPublisher(name, yearHint){
     chain = chain.then(function(found){
       if (found) return found;
       return metronFetch("/api/series/", { name: variant, page_size: 25 }).then(function(results){
-        var cands = (results || []).filter(function(s){
-          return s && s.name && seriesNameMatches(s.name, name) && metronPublisherName(s, null);
-        }).map(function(s){
-          return { name: s.name, year: parseInt(s.year_began, 10), publisher: metronPublisherName(s, null) };
-        });
+        var cands = (results || []).map(function(s){
+          if (!s || s.id == null) return null;
+          var plain = String(s.series || s.name || "").replace(/\s*\(\d{4}\)\s*$/, "").trim();
+          if (!plain || !seriesNameMatches(plain, name)) return null;
+          return { id: s.id, name: plain, year: parseInt(s.year_began, 10) };
+        }).filter(Boolean);
         if (!cands.length) return null;
         if (yearHint && cands.length > 1){
           var exact = cands.filter(function(c){ return c.year === yearHint; });
@@ -2263,16 +2271,17 @@ function metronSeriesPublisher(name, yearHint){
             /* The stored year is an ISSUE year, which for a long-running
                series can sit decades from the series' start year, so
                distance only ranks the candidates — it never disqualifies
-               one. The publisher-agreement check below is the guard. */
+               one. */
             var bestD = null;
             cands.forEach(function(c){ if (!isNaN(c.year)){ var d = Math.abs(c.year - yearHint); if (bestD === null || d < bestD) bestD = d; } });
             if (bestD !== null) cands = cands.filter(function(c){ return !isNaN(c.year) && Math.abs(c.year - yearHint) === bestD; });
           }
         }
-        var pubs = {};
-        cands.forEach(function(c){ pubs[c.publisher] = true; });
-        var keys = Object.keys(pubs);
-        return keys.length === 1 ? keys[0] : null;
+        var pick = cands[0];
+        return metronFetch("/api/series/" + pick.id + "/", {}).then(function(res){
+          var detail = Array.isArray(res) ? res[0] : res;
+          return metronPublisherName(detail, null) || null;
+        });
       });
     });
   });
@@ -3039,9 +3048,10 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-05.2";
+var APP_VERSION = "2026-12-05.3";
 var WHATS_NEW = [
-  "\u201cFill in missing publishers\u201d now reads the publisher straight off the series record on Metron instead of going through an issue match \u2014 the first version filled All-New X-Men but missed series whose issue numbers Metron files differently. If it left yours unknown, tap it again in Settings."
+  "\u201cFill in missing publishers\u201d fixed again \u2014 Metron\u2019s series list doesn\u2019t carry the publisher at all, so the lookup now picks the series from the list and reads the publisher off the series\u2019 own record. If it left yours unknown, tap it again in Settings.",
+  "The same fix revives a backup cover lookup that had never been able to match \u2014 covers for issues Metron files under a branded number (like 22.NOW) have a better chance through Fetch missing covers now."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
