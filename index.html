@@ -774,7 +774,8 @@ function filteredComics(){
   var pub = $("pubFilter").value;
   var sort = $("sortSelect").value;
   var list = comics.filter(function(c){
-    if (pub && c.publisher !== pub) return false;
+    var cp = (c.publisher || "Unknown publisher").trim() || "Unknown publisher";
+    if (pub && cp !== pub) return false;
     if ($("searchInput").value.trim()){
       var hay = normName(c.series) + " #" + c.issue + " " + normName(c.story) + " " + normName(c.box) + " " + normName(c.variant);
       var terms = $("searchInput").value.toLowerCase().replace("#"," ").split(/\s+/).filter(Boolean);
@@ -3048,10 +3049,10 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-05.3";
+var APP_VERSION = "2026-12-05.4";
 var WHATS_NEW = [
-  "\u201cFill in missing publishers\u201d fixed again \u2014 Metron\u2019s series list doesn\u2019t carry the publisher at all, so the lookup now picks the series from the list and reads the publisher off the series\u2019 own record. If it left yours unknown, tap it again in Settings.",
-  "The same fix revives a backup cover lookup that had never been able to match \u2014 covers for issues Metron files under a branded number (like 22.NOW) have a better chance through Fetch missing covers now."
+  "Fixed the publisher filter \u2014 picking \u201cUnknown publisher\u201d now lists the comics with no publisher filled in, instead of showing none. The header count and the filter now count publishers the same way.",
+  "\u201cFill in missing publishers\u201d is in Settings \u2014 it reads each series\u2019 publisher from Metron and fills the blanks across your whole collection at once."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
