@@ -566,10 +566,6 @@ export default {
       <label style="display:inline-flex;align-items:center;gap:7px;font-size:.92rem;cursor:pointer"><input type="checkbox" id="mcsValuesOverwrite" style="width:18px;height:18px;accent-color:var(--red)" /> Replace values I entered myself</label>
     </div>
     <p class="status-msg" id="mcsValuesApplyStatus"></p>
-    <div class="sheet-actions" style="margin-top:10px">
-      <button class="btn" type="button" id="mcsLiveBtn">Check live prices &amp; re-price collection</button>
-    </div>
-    <p class="status-msg" id="mcsLiveStatus"></p>
     <label class="flabel" for="mcsFeedInput" style="margin-top:14px">MyComicShop feed URL</label>
     <input class="field-input" id="mcsFeedInput" placeholder="https://…your private feed address…" autocomplete="off" spellcheck="false" inputmode="url" />
     <div class="sheet-actions">
@@ -2795,68 +2791,6 @@ function applyMcsValues(){
   if (st){ st.textContent = msg; st.className = "status-msg ok"; }
   toast(msg);
 }
-/* Live prices: ask the relay for each distinct series in the
-   collection (the relay scrapes MyComicShop's asking prices by grade),
-   cache the rows in iz_mcs_live for a week, then run the same apply
-   logic as the values file, honoring the overwrite checkbox. */
-function mcsLiveReprice(){
-  var st = $("mcsLiveStatus");
-  var btn = $("mcsLiveBtn");
-  if (!relayBase()){
-    if (st){ st.textContent = "Add your relay address in Settings first — live MyComicShop prices come through your relay."; st.className = "status-msg err"; }
-    return;
-  }
-  if (!comics.length){
-    if (st){ st.textContent = "Your collection is empty — add some comics first, then check live prices."; st.className = "status-msg err"; }
-    return;
-  }
-  var seen = {}, distinct = [];
-  comics.forEach(function(c){
-    var y = c.year ? String(c.year).trim() : "";
-    var key = normName(c.series) + "|" + y;
-    if (!seen[key]){ seen[key] = true; distinct.push({ series: c.series, year: y, key: key }); }
-  });
-  if (btn){ btn.disabled = true; btn.style.opacity = ".55"; }
-  var checked = 0, failed = 0, skipped = 0;
-  var now = Date.now();
-  var chain = Promise.resolve();
-  distinct.forEach(function(d){
-    var entry = mcsLive[d.key];
-    if (entry && entry.at && (now - entry.at) < 7 * 24 * 60 * 60 * 1000 && Array.isArray(entry.rows) && entry.rows.length){ skipped++; return; }
-    chain = chain.then(function(){
-      checked++;
-      if (st){ st.textContent = "Checking live prices on MyComicShop — series " + checked + " of " + (distinct.length - skipped) + "…"; st.className = "status-msg ok"; }
-      var url = relayBase() + "/mcs-prices?series=" + encodeURIComponent(d.series) + (d.year ? "&year=" + encodeURIComponent(d.year) : "");
-      return fetchWithTimeout(url, { headers: { "Accept": "application/json" } }, 20000).then(function(r){
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-      }).then(function(j){
-        if (!j || j.ok === false || !j.issues || typeof j.issues !== "object" || !Object.keys(j.issues).length){ failed++; return; }
-        var rows = Object.keys(j.issues).map(function(code){
-          var it = j.issues[code] || {};
-          return { series: j.series || d.series, year: (j.year != null && j.year !== "") ? j.year : d.year, issue: code, grades: it.grades || {}, cover: (it.cover != null ? it.cover : null) };
-        });
-        mcsLive[d.key] = { at: Date.now(), rows: rows };
-        save("iz_mcs_live", mcsLive);
-        _valueRowsCache = null;
-      }).catch(function(){ failed++; });
-    });
-  });
-  chain.then(function(){
-    if (btn){ btn.disabled = false; btn.style.opacity = "1"; }
-    var head = "Checked " + checked + (checked === 1 ? " series" : " series") + " on MyComicShop"
-      + (failed ? " — " + failed + " failed" : "")
-      + (skipped ? " — " + skipped + (skipped === 1 ? " series already had" : " series already had") + " fresh prices from this week" : "") + ". ";
-    var msg;
-    if (!allValueRows().length) msg = head + "No prices were found to apply.";
-    else msg = head + valuesResultMessage(applyValuesToCollection());
-    if (st){ st.textContent = msg; st.className = "status-msg " + (failed && !checked && !skipped ? "err" : "ok"); }
-  }).catch(function(){
-    if (btn){ btn.disabled = false; btn.style.opacity = "1"; }
-    if (st){ st.textContent = "Live price check didn't finish — check your relay address and connection, then try again."; st.className = "status-msg err"; }
-  });
-}
-
 /* ---------- settings ---------- */
 $("settingsBtn").addEventListener("click", function(){
   $("metronUserInput").value = metronUser;
@@ -2939,8 +2873,6 @@ var mcsValuesImportFileEl = $("mcsValuesImportFile");
 if (mcsValuesImportFileEl) mcsValuesImportFileEl.addEventListener("change", function(){ if (mcsValuesImportFileEl.files && mcsValuesImportFileEl.files[0]) importMcsValuesFile(mcsValuesImportFileEl.files[0]); mcsValuesImportFileEl.value = ""; });
 var mcsValuesApplyBtnEl = $("mcsValuesApplyBtn");
 if (mcsValuesApplyBtnEl) mcsValuesApplyBtnEl.addEventListener("click", function(){ applyMcsValues(); });
-var mcsLiveBtnEl = $("mcsLiveBtn");
-if (mcsLiveBtnEl) mcsLiveBtnEl.addEventListener("click", function(){ mcsLiveReprice(); });
 var wipeArmed = false;
 $("wipeBtn").addEventListener("click", function(){
   if (!wipeArmed){ wipeArmed = true; $("wipeBtn").textContent = "Tap again to confirm erase"; $("wipeStatus").textContent = "This erases the collection, wishlist, Metron login, relay address, and MyComicShop feed stored in this browser. Export a CSV first if you want a backup."; $("wipeStatus").className = "status-msg err"; return; }
@@ -2969,10 +2901,10 @@ if ("serviceWorker" in navigator){
    they dismiss it. A device with no saved Issue Zero data at all and no
    iz_onboarded flag is a first-time user and gets the welcome banner
    pointing at Settings instead. */
-var APP_VERSION = "2026-12-04.2";
+var APP_VERSION = "2026-12-04.3";
 var WHATS_NEW = [
-  "The MyComicShop values tools are back in Settings: import a MyComicShop values file, then tap “Apply values to my collection” to fill in Est. value from MyComicShop's asking prices. Values you typed yourself are kept unless you tick “Replace values I entered myself.”",
-  "“Check live prices & re-price collection” is back too — it fetches current MyComicShop prices for your series through your relay, caches them for a week, and re-prices the collection."
+  "The MyComicShop values tools are in Settings: import a MyComicShop values file, then tap “Apply values to my collection” to fill in Est. value from MyComicShop's asking prices. Values you typed yourself are kept unless you tick “Replace values I entered myself.”",
+  "The “Check live prices & re-price collection” button has been removed: MyComicShop blocks server-side price checks, so it could only ever report failure. Pricing your collection from an imported values file works as before."
 ];
 function showNotice(kind){
   var b = $("noticeBanner"); if (!b) return;
